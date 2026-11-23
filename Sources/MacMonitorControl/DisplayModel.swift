@@ -25,27 +25,28 @@ final class DisplayModel: ObservableObject {
         var dimming: Double?
     }
 
-    private struct Preview {
-        let topology: DisplayTopology
-        let before: [Display]
-        let changes: [DisplayChange]
-    }
-
     private let backend: DisplayTopologyBackend
+    private let clock: TransactionClock
+    private lazy var coordinator: TransactionCoordinator = {
+        let coordinator = TransactionCoordinator(backend: backend, clock: clock) { [weak self] in
+            self?.displaySnapshot().displays ?? []
+        }
+        coordinator.onAutoRevert = { [weak self] outcome in self?.finishRevert(outcome) }
+        return coordinator
+    }()
     private let overlays = DisplayOverlays()
     private lazy var shortcuts = GlobalDimmingShortcuts { [weak self] amount in
         self?.changeDimmingForAll(by: amount)
     }
     private var observers = Set<AnyCancellable>()
-    private var preview: Preview?
-    private var revertTimer: Task<Void, Never>?
     private let dimmingLimit = 0.75
 
     var selectedDisplay: Display? { displays.first { $0.id == selectedID } }
     var extendedDisplays: [Display] { displays.filter { !$0.isMirrored } }
 
-    init(backend: DisplayTopologyBackend? = nil) {
+    init(backend: DisplayTopologyBackend? = nil, clock: TransactionClock? = nil) {
         self.backend = backend ?? CoreGraphicsBackend()
+        self.clock = clock ?? SystemTransactionClock()
         refresh()
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .receive(on: DispatchQueue.main)
@@ -60,7 +61,10 @@ final class DisplayModel: ObservableObject {
         }
     }
 
-    func refresh() {
+    func refresh() { refresh(reconcile: true) }
+
+    /// `reconcile: false` is used right after a revert so a failed revert cannot re-enter itself.
+    private func refresh(reconcile: Bool) {
         let previousIDs = Dictionary(uniqueKeysWithValues: displays.map { ($0.id, $0.persistentID) })
         let snapshot = displaySnapshot()
         displays = snapshot.displays
@@ -83,9 +87,8 @@ final class DisplayModel: ObservableObject {
         }
         updateDimming()
 
-        if let preview, !topology.ids.isEmpty, !preview.topology.matches(topology) {
-            revert()
-            if error == nil { error = DisplayChangeError.topologyChanged.localizedDescription }
+        if reconcile, let outcome = coordinator.reconcile() {
+            finishRevert(outcome, fallbackMessage: DisplayChangeError.topologyChanged.localizedDescription)
         }
     }
 
@@ -214,7 +217,7 @@ final class DisplayModel: ObservableObject {
     }
 
     private func changeConnection(of display: DisconnectedDisplay, connected: Bool) {
-        guard preview == nil, !changingConnection else { return }
+        guard !coordinator.isActive, !changingConnection else { return }
         changingConnection = true
         error = nil
 
@@ -248,50 +251,27 @@ final class DisplayModel: ObservableObject {
     }
 
     func keep() {
-        guard let preview else { return }
-        guard preview.topology.matches(DisplayTopology(displaySnapshot().displays)) else {
-            revert()
-            if error == nil { error = DisplayChangeError.topologyChanged.localizedDescription }
+        switch coordinator.keep() {
+        case .noPreview:
             return
-        }
-        do {
-            try backend.apply(preview.changes, scope: .permanently)
-            finishPreview()
+        case .kept:
+            confirmationDeadline = coordinator.deadline
             refresh()
-        } catch {
-            revert()
-            if self.error == nil { self.error = error.localizedDescription }
+        case .reverted(let outcome, let message):
+            finishRevert(outcome, fallbackMessage: message)
         }
     }
 
     func revert() {
-        guard let preview else { return }
-        finishPreview()
-        let verified = preview.topology.verifiedIDs(in: DisplayTopology(displaySnapshot().displays))
-        let previous = preview.before.filter { verified.contains($0.id) }
-        let extended = previous.filter { !$0.isMirrored || !verified.contains($0.mirrorSource) }
-        let main = extended.first(where: \.isMain) ?? extended.first
-        let originalFrames = Dictionary(uniqueKeysWithValues: extended.map { ($0.id, $0.bounds) })
-        let origins = main.map { DisplayLayout.rebase(originalFrames, main: $0.id) } ?? [:]
-        guard !previous.isEmpty else { return }
+        guard let outcome = coordinator.revert() else { return }
+        finishRevert(outcome)
+    }
 
-        do {
-            var changes: [DisplayChange] = []
-            for display in previous where backend.mirrorSource(of: display.id) != kCGNullDirectDisplay {
-                changes.append(.mirror(display.id, of: nil))
-            }
-            for display in extended {
-                if let mode = display.currentMode { changes.append(.mode(display.id, mode)) }
-            }
-            changes += DisplayChange.origins(origins, main: main?.id)
-            for display in previous where display.isMirrored && verified.contains(display.mirrorSource) {
-                changes.append(.mirror(display.id, of: display.mirrorSource))
-            }
-            try backend.apply(changes, scope: .forAppOnly)
-        } catch {
-            self.error = "The preview could not be restored. Quit Mac Monitor Control to end its temporary configuration."
-        }
-        refresh()
+    /// Publishes the result of a revert. A failed or inexact restore is always surfaced as an error.
+    private func finishRevert(_ outcome: TransactionCoordinator.RevertOutcome, fallbackMessage: String? = nil) {
+        confirmationDeadline = coordinator.deadline
+        if let message = outcome.error ?? (error == nil ? fallbackMessage : nil) { error = message }
+        refresh(reconcile: false)
     }
 
     private var frames: [CGDirectDisplayID: CGRect] {
@@ -308,43 +288,16 @@ final class DisplayModel: ObservableObject {
     }
 
     private func startPreview(targets: [Display], changes: [DisplayChange]) {
-        guard preview == nil, !changingConnection else { return }
+        guard !coordinator.isActive, !changingConnection else { return }
         error = nil
-        let before = displaySnapshot().displays
-        let topology = DisplayTopology(before)
-        guard topology.isFullyVerified else {
-            error = DisplayChangeError.unverifiedIdentity.localizedDescription
-            refresh()
+        switch coordinator.start(targets: targets, known: displays, changes: changes) {
+        case .started:
+            confirmationDeadline = coordinator.deadline
+        case .busy:
             return
+        case .rejected(let failure):
+            error = failure.localizedDescription
         }
-        let targetTopology = DisplayTopology(targets)
-        guard topology.matches(DisplayTopology(displays)),
-              targetTopology.verifiedIDs(in: topology) == targetTopology.ids else {
-            error = DisplayChangeError.topologyChanged.localizedDescription
-            refresh()
-            return
-        }
-
-        do {
-            try backend.apply(changes, scope: .forAppOnly)
-            preview = Preview(topology: topology, before: before, changes: changes)
-            confirmationDeadline = Date().addingTimeInterval(15)
-            revertTimer = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(15))
-                guard !Task.isCancelled else { return }
-                self?.revert()
-            }
-            refresh()
-        } catch {
-            self.error = error.localizedDescription
-            refresh()
-        }
-    }
-
-    private func finishPreview() {
-        revertTimer?.cancel()
-        revertTimer = nil
-        confirmationDeadline = nil
-        preview = nil
+        refresh()
     }
 }
