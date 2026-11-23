@@ -28,9 +28,10 @@ final class DisplayModel: ObservableObject {
     private struct Preview {
         let topology: DisplayTopology
         let before: [Display]
-        let apply: (CGDisplayConfigRef) -> CGError
+        let changes: [DisplayChange]
     }
 
+    private let backend: DisplayTopologyBackend
     private let overlays = DisplayOverlays()
     private lazy var shortcuts = GlobalDimmingShortcuts { [weak self] amount in
         self?.changeDimmingForAll(by: amount)
@@ -43,7 +44,8 @@ final class DisplayModel: ObservableObject {
     var selectedDisplay: Display? { displays.first { $0.id == selectedID } }
     var extendedDisplays: [Display] { displays.filter { !$0.isMirrored } }
 
-    init() {
+    init(backend: DisplayTopologyBackend? = nil) {
+        self.backend = backend ?? CoreGraphicsBackend()
         refresh()
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .receive(on: DispatchQueue.main)
@@ -74,7 +76,7 @@ final class DisplayModel: ObservableObject {
             disconnectedDisplays.removeAll { display in
                 guard let id = display.identity.resolve(in: snapshot.registered),
                       displays.contains(where: { $0.id == id }),
-                      DisplayConnection.isConnected(id) else { return false }
+                      backend.isConnected(id) else { return false }
                 if dimming[id] == nil, let previous = display.dimming { dimming[id] = previous }
                 return true
             }
@@ -88,11 +90,11 @@ final class DisplayModel: ObservableObject {
     }
 
     private func displaySnapshot() -> (displays: [Display], registered: [CGDirectDisplayID: DisplayConnection.Identity]) {
-        let online = DisplaySystem.displays()
+        let online = backend.displays()
         guard !disconnectedDisplays.isEmpty,
-              let registered = try? DisplayConnection.registeredDisplays() else { return (online, [:]) }
+              let registered = try? backend.registeredDisplays() else { return (online, [:]) }
         let inactiveIDs = DisplayConnection.softwareDisconnectedIDs(
-            disconnectedDisplays.map(\.identity), registered: registered, isConnected: DisplayConnection.isConnected
+            disconnectedDisplays.map(\.identity), registered: registered, isConnected: backend.isConnected
         )
         return (online.filter { !inactiveIDs.contains($0.id) }, registered)
     }
@@ -171,9 +173,7 @@ final class DisplayModel: ObservableObject {
     }
 
     func selectMode(_ mode: DisplayMode, for display: Display) {
-        startPreview(targets: [display]) { config in
-            CGConfigureDisplayWithDisplayMode(config, display.id, mode.value, nil)
-        }
+        startPreview(targets: [display], changes: [.mode(display.id, mode)])
     }
 
     func makeMain(_ display: Display) {
@@ -183,7 +183,7 @@ final class DisplayModel: ObservableObject {
 
     func arrange(_ display: Display, beside anchor: Display, position: DisplayPosition) {
         do {
-            let main = CGMainDisplayID()
+            let main = backend.mainDisplayID
             let origins = try DisplayLayout.origins(frames, moving: display.id, beside: anchor.id, position: position, main: main)
             applyOrigins(origins, main: main, targets: [display, anchor])
         } catch {
@@ -193,13 +193,11 @@ final class DisplayModel: ObservableObject {
 
     func mirror(_ display: Display, source: Display?) {
         let targets = [display, source].compactMap { $0 }
-        startPreview(targets: targets) { config in
-            CGConfigureDisplayMirrorOfDisplay(config, display.id, source?.id ?? kCGNullDirectDisplay)
-        }
+        startPreview(targets: targets, changes: [.mirror(display.id, of: source?.id)])
     }
 
     func disconnect(_ display: Display) {
-        let identity = DisplayConnection.Identity(id: display.id)
+        let identity = backend.identity(for: display.id)
         guard let uuid = display.persistentID, identity.uuid == uuid else {
             error = ConnectionError.couldNotLocate.localizedDescription
             refresh()
@@ -227,19 +225,19 @@ final class DisplayModel: ObservableObject {
             }
 
             do {
-                try DisplayConnection.setConnected(
+                try backend.setConnected(
                     connected, identity: display.identity, expectedID: connected ? nil : display.originalID
                 )
                 if !connected { disconnectedDisplays.append(display) }
 
                 for attempt in 0...8 {
-                    let candidates = try DisplayConnection.registeredDisplays()
+                    let candidates = try backend.registeredDisplays()
                     let currentID = display.identity.resolve(in: candidates)
-                    if connected, let currentID, DisplayConnection.isConnected(currentID) {
+                    if connected, let currentID, backend.isConnected(currentID) {
                         selectedID = currentID
                         return
                     }
-                    if !connected, !DisplayConnection.isConnected(currentID ?? display.originalID) { return }
+                    if !connected, !backend.isConnected(currentID ?? display.originalID) { return }
                     if attempt < 8 { try await Task.sleep(for: .milliseconds(250)) }
                 }
                 throw ConnectionError.stateUnchanged(connected: connected)
@@ -257,7 +255,7 @@ final class DisplayModel: ObservableObject {
             return
         }
         do {
-            try DisplaySystem.configure(.permanently, preview.apply)
+            try backend.apply(preview.changes, scope: .permanently)
             finishPreview()
             refresh()
         } catch {
@@ -278,24 +276,18 @@ final class DisplayModel: ObservableObject {
         guard !previous.isEmpty else { return }
 
         do {
-            try DisplaySystem.configure(.forAppOnly) { config in
-                for display in previous where CGDisplayMirrorsDisplay(display.id) != kCGNullDirectDisplay {
-                    let result = CGConfigureDisplayMirrorOfDisplay(config, display.id, kCGNullDirectDisplay)
-                    if result != .success { return result }
-                }
-                for display in extended {
-                    guard let mode = display.currentMode else { continue }
-                    let result = CGConfigureDisplayWithDisplayMode(config, display.id, mode.value, nil)
-                    if result != .success { return result }
-                }
-                let arranged = Self.configureOrigins(origins, main: main?.id, config: config)
-                if arranged != .success { return arranged }
-                for display in previous where display.isMirrored && verified.contains(display.mirrorSource) {
-                    let result = CGConfigureDisplayMirrorOfDisplay(config, display.id, display.mirrorSource)
-                    if result != .success { return result }
-                }
-                return .success
+            var changes: [DisplayChange] = []
+            for display in previous where backend.mirrorSource(of: display.id) != kCGNullDirectDisplay {
+                changes.append(.mirror(display.id, of: nil))
             }
+            for display in extended {
+                if let mode = display.currentMode { changes.append(.mode(display.id, mode)) }
+            }
+            changes += DisplayChange.origins(origins, main: main?.id)
+            for display in previous where display.isMirrored && verified.contains(display.mirrorSource) {
+                changes.append(.mirror(display.id, of: display.mirrorSource))
+            }
+            try backend.apply(changes, scope: .forAppOnly)
         } catch {
             self.error = "The preview could not be restored. Quit Mac Monitor Control to end its temporary configuration."
         }
@@ -307,31 +299,15 @@ final class DisplayModel: ObservableObject {
     }
 
     private func reloadModes() {
-        modes = selectedDisplay.map(DisplaySystem.modes(for:)) ?? []
+        modes = selectedDisplay.map(backend.modes(for:)) ?? []
     }
 
     private func applyOrigins(_ origins: [CGDirectDisplayID: CGPoint], main: CGDirectDisplayID, targets: [Display]) {
         guard !origins.isEmpty else { return }
-        startPreview(targets: targets) { config in
-            Self.configureOrigins(origins, main: main, config: config)
-        }
+        startPreview(targets: targets, changes: DisplayChange.origins(origins, main: main))
     }
 
-    private static func configureOrigins(
-        _ origins: [CGDirectDisplayID: CGPoint], main: CGDirectDisplayID?, config: CGDisplayConfigRef
-    ) -> CGError {
-        for id in origins.keys.sorted() where id != main {
-            guard let origin = origins[id] else { continue }
-            let result = DisplaySystem.origin(origin, display: id, in: config)
-            if result != .success { return result }
-        }
-        if let main, let origin = origins[main] {
-            return DisplaySystem.origin(origin, display: main, in: config)
-        }
-        return .success
-    }
-
-    private func startPreview(targets: [Display], _ changes: @escaping (CGDisplayConfigRef) -> CGError) {
+    private func startPreview(targets: [Display], changes: [DisplayChange]) {
         guard preview == nil, !changingConnection else { return }
         error = nil
         let before = displaySnapshot().displays
@@ -350,8 +326,8 @@ final class DisplayModel: ObservableObject {
         }
 
         do {
-            try DisplaySystem.configure(.forAppOnly, changes)
-            preview = Preview(topology: topology, before: before, apply: changes)
+            try backend.apply(changes, scope: .forAppOnly)
+            preview = Preview(topology: topology, before: before, changes: changes)
             confirmationDeadline = Date().addingTimeInterval(15)
             revertTimer = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(15))

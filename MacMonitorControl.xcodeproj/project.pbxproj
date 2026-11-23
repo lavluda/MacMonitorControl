@@ -14,6 +14,10 @@
 		8BE6D32870380EB42ADC5CD5 /* DisplayLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2C07223783BB1E2533B999 /* DisplayLayoutTests.swift */; };
 		F6ADE5FCE2699A8B809366CA /* DisplayModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EBF181E2E946FEE94965F35 /* DisplayModel.swift */; };
 		FE9D232FD0638B5835E6C1E6 /* DisplaySystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254F6D2E2132D4818C6051F3 /* DisplaySystem.swift */; };
+		FC09DCBCC86AF0DD13818487 /* DisplayTopologyBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35B6372FC09DCBCC86AF0DD /* DisplayTopologyBackend.swift */; };
+		A9385C5CCAA6E793686B0A99 /* CoreGraphicsBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0A70D1CA9385C5CCAA6E793 /* CoreGraphicsBackend.swift */; };
+		E40B69FE2DAADFA757712535 /* SimulatedTopologyBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 568ABCBDE40B69FE2DAADFA7 /* SimulatedTopologyBackend.swift */; };
+		09F0B5B6FB90FFD0546B2077 /* SimulatedTopologyBackendTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A18ED7109F0B5B6FB90FFD0 /* SimulatedTopologyBackendTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -36,6 +40,10 @@
 		9C961AAFC2353D597AB47848 /* MacMonitorControlApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacMonitorControlApp.swift; sourceTree = "<group>"; };
 		AC46036779E493E658BD1DDB /* DisplayOverlays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayOverlays.swift; sourceTree = "<group>"; };
 		AEEC0D5D72A67D8500B87D75 /* GlobalDimmingShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalDimmingShortcuts.swift; sourceTree = "<group>"; };
+		C35B6372FC09DCBCC86AF0DD /* DisplayTopologyBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayTopologyBackend.swift; sourceTree = "<group>"; };
+		B0A70D1CA9385C5CCAA6E793 /* CoreGraphicsBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreGraphicsBackend.swift; sourceTree = "<group>"; };
+		568ABCBDE40B69FE2DAADFA7 /* SimulatedTopologyBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatedTopologyBackend.swift; sourceTree = "<group>"; };
+		4A18ED7109F0B5B6FB90FFD0 /* SimulatedTopologyBackendTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatedTopologyBackendTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -43,6 +51,9 @@
 			isa = PBXGroup;
 			children = (
 				132F661B53F843CA9C4F604B /* DisplayConnection.swift */,
+				568ABCBDE40B69FE2DAADFA7 /* SimulatedTopologyBackend.swift */,
+				B0A70D1CA9385C5CCAA6E793 /* CoreGraphicsBackend.swift */,
+				C35B6372FC09DCBCC86AF0DD /* DisplayTopologyBackend.swift */,
 				8EBF181E2E946FEE94965F35 /* DisplayModel.swift */,
 				AC46036779E493E658BD1DDB /* DisplayOverlays.swift */,
 				254F6D2E2132D4818C6051F3 /* DisplaySystem.swift */,
@@ -66,6 +77,7 @@
 			isa = PBXGroup;
 			children = (
 				1A2C07223783BB1E2533B999 /* DisplayLayoutTests.swift */,
+				4A18ED7109F0B5B6FB90FFD0 /* SimulatedTopologyBackendTests.swift */,
 			);
 			name = MacMonitorControlTests;
 			path = Tests/MacMonitorControlTests;
@@ -158,6 +170,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				772B74C36E4F4382BF251DBA /* DisplayConnection.swift in Sources */,
+				E40B69FE2DAADFA757712535 /* SimulatedTopologyBackend.swift in Sources */,
+				A9385C5CCAA6E793686B0A99 /* CoreGraphicsBackend.swift in Sources */,
+				FC09DCBCC86AF0DD13818487 /* DisplayTopologyBackend.swift in Sources */,
 				F6ADE5FCE2699A8B809366CA /* DisplayModel.swift in Sources */,
 				8559051FAAEAAA0423757B85 /* DisplayOverlays.swift in Sources */,
 				FE9D232FD0638B5835E6C1E6 /* DisplaySystem.swift in Sources */,
@@ -171,6 +186,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8BE6D32870380EB42ADC5CD5 /* DisplayLayoutTests.swift in Sources */,
+				09F0B5B6FB90FFD0546B2077 /* SimulatedTopologyBackendTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
