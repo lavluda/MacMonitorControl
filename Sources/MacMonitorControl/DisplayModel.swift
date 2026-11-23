@@ -22,6 +22,7 @@ final class DisplayModel: ObservableObject {
         let originalID: CGDirectDisplayID
         let name: String
         let identity: DisplayConnection.Identity
+        var dimming: Double?
     }
 
     private struct Preview {
@@ -59,18 +60,9 @@ final class DisplayModel: ObservableObject {
 
     func refresh() {
         let previousIDs = Dictionary(uniqueKeysWithValues: displays.map { ($0.id, $0.persistentID) })
-        displays = DisplaySystem.displays()
+        let snapshot = displaySnapshot()
+        displays = snapshot.displays
         let topology = DisplayTopology(displays)
-        if !disconnectedDisplays.isEmpty, let candidates = try? DisplayConnection.registeredDisplays() {
-            if !changingConnection {
-                disconnectedDisplays.removeAll {
-                    guard let id = $0.identity.resolve(in: candidates) else { return false }
-                    return DisplayConnection.isConnected(id)
-                }
-            }
-            let inactiveIDs = Set(disconnectedDisplays.compactMap { $0.identity.resolve(in: candidates) })
-            displays.removeAll { inactiveIDs.contains($0.id) && !DisplayConnection.isConnected($0.id) }
-        }
         if !displays.contains(where: { $0.id == selectedID }) {
             selectedID = displays.first?.id
         }
@@ -78,12 +70,31 @@ final class DisplayModel: ObservableObject {
         dimming = dimming.filter { id, _ in
             displays.contains { $0.id == id && previousIDs[id] == .some($0.persistentID) }
         }
+        if !changingConnection {
+            disconnectedDisplays.removeAll { display in
+                guard let id = display.identity.resolve(in: snapshot.registered),
+                      displays.contains(where: { $0.id == id }),
+                      DisplayConnection.isConnected(id) else { return false }
+                if dimming[id] == nil, let previous = display.dimming { dimming[id] = previous }
+                return true
+            }
+        }
         updateDimming()
 
         if let preview, !topology.ids.isEmpty, !preview.topology.matches(topology) {
             revert()
             if error == nil { error = DisplayChangeError.topologyChanged.localizedDescription }
         }
+    }
+
+    private func displaySnapshot() -> (displays: [Display], registered: [CGDirectDisplayID: DisplayConnection.Identity]) {
+        let online = DisplaySystem.displays()
+        guard !disconnectedDisplays.isEmpty,
+              let registered = try? DisplayConnection.registeredDisplays() else { return (online, [:]) }
+        let inactiveIDs = DisplayConnection.softwareDisconnectedIDs(
+            disconnectedDisplays.map(\.identity), registered: registered, isConnected: DisplayConnection.isConnected
+        )
+        return (online.filter { !inactiveIDs.contains($0.id) }, registered)
     }
 
     func identify() {
@@ -126,6 +137,7 @@ final class DisplayModel: ObservableObject {
 
     func resetDimming() {
         dimming.removeAll()
+        for index in disconnectedDisplays.indices { disconnectedDisplays[index].dimming = nil }
         updateDimming()
     }
 
@@ -193,7 +205,9 @@ final class DisplayModel: ObservableObject {
             refresh()
             return
         }
-        let device = DisconnectedDisplay(originalID: display.id, name: name(for: display), identity: identity)
+        let device = DisconnectedDisplay(
+            originalID: display.id, name: name(for: display), identity: identity, dimming: dimming[display.id]
+        )
         changeConnection(of: device, connected: false)
     }
 
@@ -222,7 +236,6 @@ final class DisplayModel: ObservableObject {
                     let candidates = try DisplayConnection.registeredDisplays()
                     let currentID = display.identity.resolve(in: candidates)
                     if connected, let currentID, DisplayConnection.isConnected(currentID) {
-                        disconnectedDisplays.removeAll { $0.id == display.id }
                         selectedID = currentID
                         return
                     }
@@ -238,7 +251,7 @@ final class DisplayModel: ObservableObject {
 
     func keep() {
         guard let preview else { return }
-        guard preview.topology.matches(DisplayTopology(DisplaySystem.displays())) else {
+        guard preview.topology.matches(DisplayTopology(displaySnapshot().displays)) else {
             revert()
             if error == nil { error = DisplayChangeError.topologyChanged.localizedDescription }
             return
@@ -256,7 +269,7 @@ final class DisplayModel: ObservableObject {
     func revert() {
         guard let preview else { return }
         finishPreview()
-        let verified = preview.topology.verifiedIDs(in: DisplayTopology(DisplaySystem.displays()))
+        let verified = preview.topology.verifiedIDs(in: DisplayTopology(displaySnapshot().displays))
         let previous = preview.before.filter { verified.contains($0.id) }
         let extended = previous.filter { !$0.isMirrored || !verified.contains($0.mirrorSource) }
         let main = extended.first(where: \.isMain) ?? extended.first
@@ -321,7 +334,7 @@ final class DisplayModel: ObservableObject {
     private func startPreview(targets: [Display], _ changes: @escaping (CGDisplayConfigRef) -> CGError) {
         guard preview == nil, !changingConnection else { return }
         error = nil
-        let before = DisplaySystem.displays()
+        let before = displaySnapshot().displays
         let topology = DisplayTopology(before)
         guard topology.isFullyVerified else {
             error = DisplayChangeError.unverifiedIdentity.localizedDescription

@@ -82,6 +82,20 @@ final class DisplayConnectionTests: XCTestCase {
         XCTAssertNil(noSerial.resolve(in: [3: noSerial]))
     }
 
+    func testOnlyTrackedInactiveDisplaysAreExcludedFromConfigurations() {
+        let laptop = DisplayConnection.Identity(uuid: "laptop", vendor: 10, model: 20, serial: 1)
+        let monitor = DisplayConnection.Identity(uuid: "monitor", vendor: 10, model: 20, serial: 2)
+        let other = DisplayConnection.Identity(uuid: "other", vendor: 10, model: 20, serial: 3)
+        let registered: [CGDirectDisplayID: DisplayConnection.Identity] = [1: laptop, 4: monitor, 8: other]
+
+        XCTAssertEqual(DisplayConnection.softwareDisconnectedIDs(
+            [monitor], registered: registered, isConnected: { $0 == 1 }
+        ), [4])
+        XCTAssertTrue(DisplayConnection.softwareDisconnectedIDs(
+            [monitor], registered: registered, isConnected: { $0 == 1 || $0 == 4 }
+        ).isEmpty)
+    }
+
     func testWindowServerListContainsOnlineDisplays() throws {
         guard DisplayConnection.isAvailable else { throw XCTSkip("Display disconnect is unavailable.") }
         let online = DisplaySystem.onlineIDs()

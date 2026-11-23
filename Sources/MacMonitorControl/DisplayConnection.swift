@@ -64,6 +64,17 @@ enum DisplayConnection {
         CGDisplayIsActive(id) != 0 || CGDisplayIsInMirrorSet(id) != 0
     }
 
+    static func softwareDisconnectedIDs(
+        _ displays: [Identity],
+        registered: [CGDirectDisplayID: Identity],
+        isConnected: (CGDirectDisplayID) -> Bool
+    ) -> Set<CGDirectDisplayID> {
+        Set(displays.compactMap { display in
+            guard let id = display.resolve(in: registered), !isConnected(id) else { return nil }
+            return id
+        })
+    }
+
     static func setConnected(_ connected: Bool, identity: Identity, expectedID: CGDirectDisplayID? = nil) throws {
         guard let api else { throw ConnectionError.unavailable }
         // Quartz's online list omits displays that have been disconnected in software.
