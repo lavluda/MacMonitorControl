@@ -89,8 +89,10 @@ final class SimulatedTopologyBackend: DisplayTopologyBackend {
     }
 
     func identity(for id: CGDirectDisplayID) -> DisplayConnection.Identity {
-        let uuid = live.first { $0.id == id }?.persistentID
-        return DisplayConnection.Identity(uuid: uuid, vendor: 0, model: 0, serial: 0)
+        let display = live.first { $0.id == id }
+        return DisplayConnection.Identity(
+            uuid: display?.persistentID, vendor: 0, model: 0, serial: 0, isBuiltIn: display?.isBuiltIn ?? false
+        )
     }
 
     func registeredDisplays() throws -> [CGDirectDisplayID: DisplayConnection.Identity] {

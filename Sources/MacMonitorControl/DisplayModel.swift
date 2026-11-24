@@ -68,7 +68,6 @@ final class DisplayModel: ObservableObject {
         let previousIDs = Dictionary(uniqueKeysWithValues: displays.map { ($0.id, $0.persistentID) })
         let snapshot = displaySnapshot()
         displays = snapshot.displays
-        let topology = DisplayTopology(displays)
         if !displays.contains(where: { $0.id == selectedID }) {
             selectedID = displays.first?.id
         }
@@ -84,6 +83,14 @@ final class DisplayModel: ObservableObject {
                 if dimming[id] == nil, let previous = display.dimming { dimming[id] = previous }
                 return true
             }
+            let trackedIDs = Set(disconnectedDisplays.compactMap { $0.identity.resolve(in: snapshot.registered) })
+            for id in snapshot.inactiveIDs.sorted() where !trackedIDs.contains(id) {
+                guard let identity = snapshot.registered[id] else { continue }
+                let name = identity.uuid.flatMap { aliases[$0] } ?? "External Display \(id)"
+                disconnectedDisplays.append(DisconnectedDisplay(
+                    originalID: id, name: name, identity: identity, dimming: nil
+                ))
+            }
         }
         updateDimming()
 
@@ -92,14 +99,17 @@ final class DisplayModel: ObservableObject {
         }
     }
 
-    private func displaySnapshot() -> (displays: [Display], registered: [CGDirectDisplayID: DisplayConnection.Identity]) {
+    private func displaySnapshot() -> (
+        displays: [Display],
+        registered: [CGDirectDisplayID: DisplayConnection.Identity],
+        inactiveIDs: Set<CGDirectDisplayID>
+    ) {
         let online = backend.displays()
-        guard !disconnectedDisplays.isEmpty,
-              let registered = try? backend.registeredDisplays() else { return (online, [:]) }
-        let inactiveIDs = DisplayConnection.softwareDisconnectedIDs(
-            disconnectedDisplays.map(\.identity), registered: registered, isConnected: backend.isConnected
+        guard let registered = try? backend.registeredDisplays() else { return (online, [:], []) }
+        let inactiveIDs = DisplayConnection.recoverableDisconnectedIDs(
+            registered: registered, isConnected: backend.isConnected
         )
-        return (online.filter { !inactiveIDs.contains($0.id) }, registered)
+        return (online.filter { !inactiveIDs.contains($0.id) }, registered, inactiveIDs)
     }
 
     func identify() {

@@ -7,21 +7,24 @@ enum DisplayConnection {
         let vendor: UInt32
         let model: UInt32
         let serial: UInt32
+        let isBuiltIn: Bool
 
         init(id: CGDirectDisplayID) {
             self.init(
                 uuid: DisplaySystem.persistentID(for: id),
                 vendor: CGDisplayVendorNumber(id),
                 model: CGDisplayModelNumber(id),
-                serial: CGDisplaySerialNumber(id)
+                serial: CGDisplaySerialNumber(id),
+                isBuiltIn: CGDisplayIsBuiltin(id) != 0
             )
         }
 
-        init(uuid: String?, vendor: UInt32, model: UInt32, serial: UInt32) {
+        init(uuid: String?, vendor: UInt32, model: UInt32, serial: UInt32, isBuiltIn: Bool = false) {
             self.uuid = uuid
             self.vendor = vendor
             self.model = model
             self.serial = serial
+            self.isBuiltIn = isBuiltIn
         }
 
         func resolve(in candidates: [CGDirectDisplayID: Identity]) -> CGDirectDisplayID? {
@@ -64,13 +67,13 @@ enum DisplayConnection {
         CGDisplayIsActive(id) != 0 || CGDisplayIsInMirrorSet(id) != 0
     }
 
-    static func softwareDisconnectedIDs(
-        _ displays: [Identity],
+    static func recoverableDisconnectedIDs(
         registered: [CGDirectDisplayID: Identity],
         isConnected: (CGDirectDisplayID) -> Bool
     ) -> Set<CGDirectDisplayID> {
-        Set(displays.compactMap { display in
-            guard let id = display.resolve(in: registered), !isConnected(id) else { return nil }
+        Set(registered.compactMap { id, identity -> CGDirectDisplayID? in
+            guard !identity.isBuiltIn, !isConnected(id),
+                  identity.resolve(in: registered) == id else { return nil }
             return id
         })
     }

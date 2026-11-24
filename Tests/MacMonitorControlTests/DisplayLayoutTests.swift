@@ -82,17 +82,20 @@ final class DisplayConnectionTests: XCTestCase {
         XCTAssertNil(noSerial.resolve(in: [3: noSerial]))
     }
 
-    func testOnlyTrackedInactiveDisplaysAreExcludedFromConfigurations() {
-        let laptop = DisplayConnection.Identity(uuid: "laptop", vendor: 10, model: 20, serial: 1)
-        let monitor = DisplayConnection.Identity(uuid: "monitor", vendor: 10, model: 20, serial: 2)
-        let other = DisplayConnection.Identity(uuid: "other", vendor: 10, model: 20, serial: 3)
-        let registered: [CGDirectDisplayID: DisplayConnection.Identity] = [1: laptop, 4: monitor, 8: other]
+    func testRecoveryFindsOnlyUnambiguousInactiveExternalDisplays() {
+        let laptop = DisplayConnection.Identity(uuid: "laptop", vendor: 10, model: 20, serial: 1, isBuiltIn: true)
+        let monitor = DisplayConnection.Identity(uuid: nil, vendor: 10, model: 20, serial: 2)
+        let ghost = DisplayConnection.Identity(uuid: nil, vendor: 0, model: 0, serial: 0)
+        let registered: [CGDirectDisplayID: DisplayConnection.Identity] = [1: laptop, 4: monitor, 8: ghost]
 
-        XCTAssertEqual(DisplayConnection.softwareDisconnectedIDs(
-            [monitor], registered: registered, isConnected: { $0 == 1 }
+        XCTAssertEqual(DisplayConnection.recoverableDisconnectedIDs(
+            registered: registered, isConnected: { _ in false }
         ), [4])
-        XCTAssertTrue(DisplayConnection.softwareDisconnectedIDs(
-            [monitor], registered: registered, isConnected: { $0 == 1 || $0 == 4 }
+        XCTAssertTrue(DisplayConnection.recoverableDisconnectedIDs(
+            registered: registered, isConnected: { $0 == 4 }
+        ).isEmpty)
+        XCTAssertTrue(DisplayConnection.recoverableDisconnectedIDs(
+            registered: registered.merging([5: monitor]) { original, _ in original }, isConnected: { _ in false }
         ).isEmpty)
     }
 

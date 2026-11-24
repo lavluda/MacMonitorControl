@@ -68,3 +68,25 @@ final class SimulatedTopologyBackendTests: XCTestCase {
         XCTAssertEqual(ids, [1, 3, 2])
     }
 }
+
+extension SimulatedTopologyBackendTests {
+    @MainActor
+    func testRestartedModelFindsInactiveExternalDisplay() async throws {
+        let active = SimulatedTopologyBackend.display(id: 1, uuid: "main", isMain: true)
+        let external = SimulatedTopologyBackend.display(id: 2, uuid: "external")
+        let backend = SimulatedTopologyBackend(displays: [active, external])
+        try backend.setConnected(false, identity: backend.identity(for: 2), expectedID: 2)
+
+        let model = DisplayModel(backend: backend)
+        XCTAssertEqual(model.disconnectedDisplays.map(\.originalID), [2])
+        model.reconnect(try XCTUnwrap(model.disconnectedDisplays.first))
+        for _ in 0..<20 where model.changingConnection {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        XCTAssertFalse(model.changingConnection)
+        XCTAssertTrue(backend.isConnected(2))
+        XCTAssertTrue(model.disconnectedDisplays.isEmpty)
+        XCTAssertEqual(model.selectedID, 2)
+    }
+}
