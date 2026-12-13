@@ -4,11 +4,15 @@ import SwiftUI
 @main
 struct MacMonitorControlApp: App {
     @StateObject private var model = DisplayModel()
+    @StateObject private var speakers = MonitorSpeakers()
 
     var body: some Scene {
         MenuBarExtra("Mac Monitor Control", systemImage: "display") {
-            MonitorMenu(model: model)
-                .onAppear { model.refresh() }
+            MonitorMenu(model: model, speakers: speakers)
+                .onAppear {
+                    model.refresh()
+                    speakers.refresh()
+                }
         }
         .menuBarExtraStyle(.window)
     }
@@ -16,6 +20,7 @@ struct MacMonitorControlApp: App {
 
 private struct MonitorMenu: View {
     @ObservedObject var model: DisplayModel
+    @ObservedObject var speakers: MonitorSpeakers
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var savingLayout = false
     @State private var layoutName = ""
@@ -44,7 +49,9 @@ private struct MonitorMenu: View {
                         ProgressView("Updating display connection…")
                             .controlSize(.small)
                     }
-                    if let error = model.error { errorNotice(error) }
+                    if let error = model.error { errorNotice(error) { model.error = nil } }
+                    if let notice = speakers.notice { errorNotice(notice) { speakers.notice = nil } }
+                    if let notice = speakers.volumeKeysNotice { errorNotice(notice) }
                     if savingLayout {
                         HStack {
                             TextField("Layout name", text: $layoutName).onSubmit(saveLayout)
@@ -272,6 +279,7 @@ private struct MonitorMenu: View {
                 dimmingControl(display)
                 if !model.modes.isEmpty { modeControl(display) }
             }
+            if !display.isBuiltIn { speakerControl(display) }
 
             let canArrange = model.displays.count > 1 && (!display.isMain || display.isMirrored)
             if !display.isBuiltIn || canArrange {
@@ -329,6 +337,56 @@ private struct MonitorMenu: View {
             .help(model.shortcutsEnabled
                   ? "Dims the image. Use ⌃⌥[ and ⌃⌥] to adjust all screens."
                   : "Dims the image using a screen overlay.")
+        }
+    }
+
+    private func speakerControl(_ display: Display) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Image(systemName: "hifispeaker")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text("Speaker volume")
+                    .font(.callout.weight(.medium))
+                Spacer()
+                if case .supported(let state) = speakers.support[display.id] {
+                    Text(state.muted == true ? "Muted" : "\(state.volume * 100 / state.maximum)%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+            }
+            switch speakers.support[display.id] {
+            case .supported(let state):
+                HStack(spacing: 8) {
+                    Slider(value: Binding(
+                        get: { Double(state.volume) },
+                        set: { speakers.setVolume(Int($0.rounded()), display: display.id) }
+                    ), in: 0...Double(state.maximum)) {
+                        Text("Speaker volume")
+                    }
+                    .labelsHidden()
+                    .accessibilityValue("\(state.volume * 100 / state.maximum) percent")
+                    if let muted = state.muted {
+                        Toggle(isOn: Binding(get: { muted }, set: { speakers.setMuted($0, display: display.id) })) {
+                            Label("Mute", systemImage: muted ? "speaker.slash.fill" : "speaker.wave.2")
+                        }
+                        .toggleStyle(.button)
+                        .labelStyle(.iconOnly)
+                        .controlSize(.small)
+                        .help(muted ? "Unmute the monitor’s speakers" : "Mute the monitor’s speakers")
+                        .accessibilityLabel("Mute monitor speakers")
+                    }
+                }
+                .help("Sets the volume of the monitor’s own speakers over the display cable (DDC/CI).")
+            case .unsupported:
+                Text(speakers.unsupportedReason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            case .probing, nil:
+                ProgressView().controlSize(.mini)
+                    .accessibilityLabel("Checking the monitor’s speaker controls")
+            }
         }
     }
 
@@ -418,7 +476,7 @@ private struct MonitorMenu: View {
         }
     }
 
-    private func errorNotice(_ message: String) -> some View {
+    private func errorNotice(_ message: String, dismiss: (() -> Void)? = nil) -> some View {
         HStack(spacing: 9) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
@@ -427,9 +485,11 @@ private struct MonitorMenu: View {
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button("Dismiss", systemImage: "xmark") { model.error = nil }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
+            if let dismiss {
+                Button("Dismiss", systemImage: "xmark", action: dismiss)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+            }
         }
         .padding(10)
         .background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
@@ -444,6 +504,9 @@ private struct MonitorMenu: View {
                 ))
                 Toggle("Reconnect Shortcut (⌃⌥⌘R)", isOn: Binding(
                     get: { model.reconnectShortcutEnabled }, set: model.setReconnectShortcutEnabled
+                ))
+                Toggle("Volume Keys Adjust Monitor Speakers", isOn: Binding(
+                    get: { speakers.volumeKeysEnabled }, set: speakers.setVolumeKeysEnabled
                 ))
                 Button("Reconnect All Displays", action: model.reconnectAll)
                     .disabled(isBusy || !model.disconnectedDisplays.contains(where: \.canReconnect))
