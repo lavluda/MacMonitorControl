@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A55E7C0B1C0A55E7C0B1C001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A55E7C0B1C0A55E7C0B1C002 /* Assets.xcassets */; };
+		B8DC764C31254CC089125CB0 /* DisplayLayoutPreset.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E38529C66C4EE191E52EE2 /* DisplayLayoutPreset.swift */; };
 		772B74C36E4F4382BF251DBA /* DisplayConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 132F661B53F843CA9C4F604B /* DisplayConnection.swift */; };
 		14D90EAF0536057D3D175F89 /* MacMonitorControlApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C961AAFC2353D597AB47848 /* MacMonitorControlApp.swift */; };
 		66A992CE8F5FC3F6E16D8653 /* GlobalDimmingShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEEC0D5D72A67D8500B87D75 /* GlobalDimmingShortcuts.swift */; };
@@ -33,6 +35,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A55E7C0B1C0A55E7C0B1C002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D2E38529C66C4EE191E52EE2 /* DisplayLayoutPreset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayLayoutPreset.swift; sourceTree = "<group>"; };
 		132F661B53F843CA9C4F604B /* DisplayConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayConnection.swift; sourceTree = "<group>"; };
 		19D7713823C697288F28DF05 /* MacMonitorControl.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacMonitorControl.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A2C07223783BB1E2533B999 /* DisplayLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayLayoutTests.swift; sourceTree = "<group>"; };
@@ -58,12 +62,14 @@
 				98915C2E62AD0883FB91062C /* TransactionCoordinator.swift */,
 				568ABCBDE40B69FE2DAADFA7 /* SimulatedTopologyBackend.swift */,
 				B0A70D1CA9385C5CCAA6E793 /* CoreGraphicsBackend.swift */,
+				D2E38529C66C4EE191E52EE2 /* DisplayLayoutPreset.swift */,
 				C35B6372FC09DCBCC86AF0DD /* DisplayTopologyBackend.swift */,
 				8EBF181E2E946FEE94965F35 /* DisplayModel.swift */,
 				AC46036779E493E658BD1DDB /* DisplayOverlays.swift */,
 				254F6D2E2132D4818C6051F3 /* DisplaySystem.swift */,
 				AEEC0D5D72A67D8500B87D75 /* GlobalDimmingShortcuts.swift */,
 				9C961AAFC2353D597AB47848 /* MacMonitorControlApp.swift */,
+				A55E7C0B1C0A55E7C0B1C002 /* Assets.xcassets */,
 			);
 			name = MacMonitorControl;
 			path = Sources/MacMonitorControl;
@@ -124,6 +130,7 @@
 			buildConfigurationList = B3294CCCBA8C9DAF2A84403A /* Build configuration list for PBXNativeTarget "MacMonitorControl" */;
 			buildPhases = (
 				5936BFABAF698FBEAA650589 /* Sources */,
+				A55E7C0B1C0A55E7C0B1C003 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -170,6 +177,17 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		A55E7C0B1C0A55E7C0B1C003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A55E7C0B1C0A55E7C0B1C001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		5936BFABAF698FBEAA650589 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -179,6 +197,7 @@
 				62AD0883FB91062C7674F274 /* TransactionCoordinator.swift in Sources */,
 				E40B69FE2DAADFA757712535 /* SimulatedTopologyBackend.swift in Sources */,
 				A9385C5CCAA6E793686B0A99 /* CoreGraphicsBackend.swift in Sources */,
+				B8DC764C31254CC089125CB0 /* DisplayLayoutPreset.swift in Sources */,
 				FC09DCBCC86AF0DD13818487 /* DisplayTopologyBackend.swift in Sources */,
 				F6ADE5FCE2699A8B809366CA /* DisplayModel.swift in Sources */,
 				8559051FAAEAAA0423757B85 /* DisplayOverlays.swift in Sources */,

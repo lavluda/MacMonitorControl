@@ -73,6 +73,11 @@ struct DisplayTopology {
     func verifiedIDs(in other: DisplayTopology) -> Set<CGDirectDisplayID> {
         Set(verifiedUUIDs.compactMap { id, uuid in other.verifiedUUIDs[id] == uuid ? id : nil })
     }
+
+    func reidentifiedIDs(in other: DisplayTopology) -> [CGDirectDisplayID: CGDirectDisplayID] {
+        let currentIDByUUID = Dictionary(uniqueKeysWithValues: other.verifiedUUIDs.map { ($0.value, $0.key) })
+        return verifiedUUIDs.compactMapValues { currentIDByUUID[$0] }
+    }
 }
 
 extension NSScreen {

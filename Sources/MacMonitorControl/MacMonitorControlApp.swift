@@ -17,6 +17,8 @@ struct MacMonitorControlApp: App {
 private struct MonitorMenu: View {
     @ObservedObject var model: DisplayModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var savingLayout = false
+    @State private var layoutName = ""
     @State private var referenceID: CGDirectDisplayID?
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var editingName = false
@@ -43,10 +45,30 @@ private struct MonitorMenu: View {
                             .controlSize(.small)
                     }
                     if let error = model.error { errorNotice(error) }
+                    if savingLayout {
+                        HStack {
+                            TextField("Layout name", text: $layoutName).onSubmit(saveLayout)
+                            Button("Cancel") { savingLayout = false }
+                            Button("Save", action: saveLayout)
+                                .buttonStyle(.borderedProminent)
+                                .disabled(layoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        .disabled(isBusy)
+                    }
 
                     if !model.extendedDisplays.isEmpty {
                         DisplayMap(displays: model.displays, selectedID: model.selectedID) { id in
                             model.selectedID = id
+                        }
+                        .disabled(isBusy)
+                    }
+
+                    if model.displays.count > 1 {
+                        HStack {
+                            Label("Screen mode", systemImage: "display.2")
+                                .font(.callout.weight(.medium))
+                            Spacer()
+                            screenModeMenu
                         }
                         .disabled(isBusy)
                     }
@@ -119,6 +141,26 @@ private struct MonitorMenu: View {
         .padding(.vertical, 13)
     }
 
+    private var screenModeMenu: some View {
+        let current = ScreenMode.current(for: model.displays)
+        return Menu(current?.rawValue ?? "Custom") {
+            ForEach(ScreenMode.allCases, id: \.self) { mode in
+                Button {
+                    model.applyScreenMode(mode)
+                } label: {
+                    if current == mode {
+                        Label(mode.rawValue, systemImage: "checkmark")
+                    } else {
+                        Text(mode.rawValue)
+                    }
+                }
+            }
+        }
+        .fixedSize()
+        .accessibilityLabel("Screen mode")
+        .accessibilityValue(current?.rawValue ?? "Custom")
+    }
+
     private var connectedDisplays: some View {
         VStack(alignment: .leading, spacing: 5) {
             sectionTitle("Connected")
@@ -165,14 +207,28 @@ private struct MonitorMenu: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 23)
                         .accessibilityHidden(true)
-                    Text(display.name)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(display.name)
+                            .font(.callout.weight(.medium))
+                            .lineLimit(2)
+                        if !display.canReconnect {
+                            Text("Unavailable")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     Spacer()
-                    Button("Reconnect", systemImage: "arrow.clockwise") { model.reconnect(display) }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .accessibilityLabel("Reconnect \(display.name)")
+                    if display.canReconnect {
+                        Button("Reconnect", systemImage: "arrow.clockwise") { model.reconnect(display) }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .accessibilityLabel("Reconnect \(display.name)")
+                    } else {
+                        Button("Forget") { model.forgetUnavailableDisplay(display) }
+                            .controlSize(.small)
+                            .accessibilityLabel("Forget \(display.name)")
+                            .help("Remove this unavailable display from the list")
+                    }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
@@ -386,6 +442,11 @@ private struct MonitorMenu: View {
                 Toggle("Global Dimming Shortcuts", isOn: Binding(
                     get: { model.shortcutsEnabled }, set: model.setShortcutsEnabled
                 ))
+                Toggle("Reconnect Shortcut (⌃⌥⌘R)", isOn: Binding(
+                    get: { model.reconnectShortcutEnabled }, set: model.setReconnectShortcutEnabled
+                ))
+                Button("Reconnect All Displays", action: model.reconnectAll)
+                    .disabled(isBusy || !model.disconnectedDisplays.contains(where: \.canReconnect))
                 Button("Reset Software Dimming", action: model.resetDimming)
                 Divider()
                 Button("Refresh Displays", action: model.refresh)
@@ -397,6 +458,27 @@ private struct MonitorMenu: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+            Menu("Saved Layouts", systemImage: "rectangle.3.group") {
+                Button("Save Current Layout…") {
+                    layoutName = ""
+                    savingLayout = true
+                }
+                .disabled(model.displays.isEmpty)
+                if !model.layoutPresets.isEmpty {
+                    Divider()
+                    ForEach(model.layoutPresets) { preset in
+                        Button(preset.name) { model.applyLayout(preset) }
+                    }
+                    Menu("Delete Layout") {
+                        ForEach(model.layoutPresets) { preset in
+                            Button(preset.name, role: .destructive) { model.deleteLayout(preset) }
+                        }
+                    }
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .disabled(isBusy)
             Spacer()
             Button("Quit") { NSApplication.shared.terminate(nil) }
                 .buttonStyle(.borderless)
@@ -442,6 +524,11 @@ private struct MonitorMenu: View {
     private func saveName(_ display: Display) {
         model.rename(display, to: name)
         editingName = false
+    }
+
+    private func saveLayout() {
+        model.saveLayout(named: layoutName)
+        if model.error == nil { savingLayout = false }
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {

@@ -134,5 +134,6 @@ final class DisplayTopologyTests: XCTestCase {
         XCTAssertFalse(before.matches(before))
         XCTAssertFalse(ambiguous.matches(ambiguous))
         XCTAssertEqual(before.verifiedIDs(in: ambiguous), [1])
+        XCTAssertEqual(before.reidentifiedIDs(in: ambiguous), [1: 1])
     }
 }

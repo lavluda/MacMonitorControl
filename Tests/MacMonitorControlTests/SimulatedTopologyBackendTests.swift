@@ -90,3 +90,160 @@ extension SimulatedTopologyBackendTests {
         XCTAssertEqual(model.selectedID, 2)
     }
 }
+
+
+extension SimulatedTopologyBackendTests {
+    @MainActor
+    func testUnavailableDisplayCanReturnOrBeForgotten() throws {
+        let active = SimulatedTopologyBackend.display(id: 1, uuid: "main", isMain: true)
+        let external = SimulatedTopologyBackend.display(id: 2, uuid: "external")
+        let backend = SimulatedTopologyBackend(displays: [active, external])
+        try backend.setConnected(false, identity: backend.identity(for: 2), expectedID: 2)
+        let model = DisplayModel(backend: backend)
+        let original = try XCTUnwrap(model.disconnectedDisplays.first)
+
+        model.forgetUnavailableDisplay(original)
+        XCTAssertEqual(model.disconnectedDisplays.count, 1)
+
+        backend.removeDisplay(2)
+        model.refresh()
+        let unavailable = try XCTUnwrap(model.disconnectedDisplays.first)
+        XCTAssertFalse(unavailable.canReconnect)
+        model.reconnect(original)
+        XCTAssertFalse(model.changingConnection)
+        XCTAssertEqual(backend.connectCalls, [false])
+
+        backend.addDisplay(external)
+        model.refresh()
+        XCTAssertEqual(model.disconnectedDisplays.map(\.id), [original.id])
+        XCTAssertEqual(model.disconnectedDisplays.first?.canReconnect, true)
+
+        backend.removeDisplay(2)
+        model.refresh()
+        model.forgetUnavailableDisplay(unavailable)
+        XCTAssertTrue(model.disconnectedDisplays.isEmpty)
+        XCTAssertEqual(backend.connectCalls, [false])
+    }
+
+    @MainActor
+    func testSelectionAndDimmingFollowMonitorWhenRuntimeIDIsReused() {
+        let main = SimulatedTopologyBackend.display(id: 40000, uuid: "main", isMain: true)
+        let external = SimulatedTopologyBackend.display(id: 40001, uuid: "external")
+        let backend = SimulatedTopologyBackend(displays: [main, external])
+        let model = DisplayModel(backend: backend)
+        model.selectedID = external.id
+        model.setDimming(0.3, display: external.id)
+
+        backend.reassignID(from: external.id, to: 40002)
+        backend.addDisplay(SimulatedTopologyBackend.display(id: external.id, uuid: "replacement"))
+        model.refresh()
+
+        XCTAssertEqual(model.selectedID, 40002)
+        XCTAssertEqual(model.dimming, [40002: 0.3])
+    }
+
+
+    @MainActor
+    func testUnidentifiedDisplayKeepsStateOnlyAtItsCurrentRuntimeID() {
+        let main = SimulatedTopologyBackend.display(id: 40000, uuid: "main", isMain: true)
+        let external = SimulatedTopologyBackend.display(id: 40001, uuid: nil)
+        let backend = SimulatedTopologyBackend(displays: [main, external])
+        let model = DisplayModel(backend: backend)
+        model.selectedID = external.id
+        model.setDimming(0.3, display: external.id)
+
+        model.refresh()
+        XCTAssertEqual(model.selectedID, external.id)
+        XCTAssertEqual(model.dimming, [external.id: 0.3])
+
+        backend.reassignID(from: external.id, to: 40002)
+        model.refresh()
+        XCTAssertEqual(model.selectedID, main.id)
+        XCTAssertTrue(model.dimming.isEmpty)
+    }
+
+}
+
+extension SimulatedTopologyBackendTests {
+    @MainActor
+    func testSavedLayoutSurvivesRelaunchAndPreviewsOnNewRuntimeIDs() throws {
+        let suite = "MacMonitorControl-layout-test-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let main = SimulatedTopologyBackend.display(id: 40000, uuid: "main", isMain: true)
+        let external = SimulatedTopologyBackend.display(id: 40001, uuid: "external", origin: CGPoint(x: 1000, y: 0))
+        let backend = SimulatedTopologyBackend(displays: [main, external])
+
+        let original = DisplayModel(backend: backend, defaults: defaults)
+        original.saveLayout(named: " Desk ")
+        original.saveLayout(named: "desk")
+        XCTAssertEqual(original.layoutPresets.count, 1)
+        XCTAssertNotNil(original.error)
+        backend.reassignID(from: 40001, to: 40002)
+        try backend.apply([.origin(40002, CGPoint(x: -1000, y: 0))], scope: .permanently)
+
+        let relaunched = DisplayModel(backend: backend, defaults: defaults)
+        let preset = try XCTUnwrap(relaunched.layoutPresets.first)
+        XCTAssertEqual(preset.name, "Desk")
+        relaunched.applyLayout(preset)
+        XCTAssertNotNil(relaunched.confirmationDeadline)
+        XCTAssertEqual(backend.live.first { $0.id == 40002 }?.bounds.origin, CGPoint(x: 1000, y: 0))
+        relaunched.revert()
+        XCTAssertEqual(backend.live.first { $0.id == 40002 }?.bounds.origin, CGPoint(x: -1000, y: 0))
+
+        backend.removeDisplay(40002)
+        relaunched.refresh()
+        let calls = backend.applyCalls.count
+        relaunched.applyLayout(preset)
+        XCTAssertEqual(backend.applyCalls.count, calls)
+        XCTAssertNotNil(relaunched.error)
+    }
+
+    @MainActor
+    func testReconnectAllSkipsAnUnavailableDisplay() async throws {
+        let main = SimulatedTopologyBackend.display(id: 40000, uuid: "main", isMain: true)
+        let first = SimulatedTopologyBackend.display(id: 40001, uuid: "first")
+        let second = SimulatedTopologyBackend.display(id: 40002, uuid: "second")
+        let unavailable = SimulatedTopologyBackend.display(id: 40003, uuid: "unavailable")
+        let backend = SimulatedTopologyBackend(displays: [main, first, second, unavailable])
+        for id in [first.id, second.id, unavailable.id] {
+            try backend.setConnected(false, identity: backend.identity(for: id), expectedID: id)
+        }
+        let model = DisplayModel(backend: backend)
+        backend.removeDisplay(unavailable.id)
+        model.reconnectAll()
+        for _ in 0..<20 where model.changingConnection {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(Array(backend.connectCalls.dropFirst(3)), [true, true])
+        XCTAssertTrue(backend.isConnected(first.id))
+        XCTAssertTrue(backend.isConnected(second.id))
+        XCTAssertEqual(model.disconnectedDisplays.map(\.originalID), [unavailable.id])
+    }
+}
+
+extension SimulatedTopologyBackendTests {
+    @MainActor
+    func testScreenModesSwitchAllConnectedDisplays() throws {
+        let external = SimulatedTopologyBackend.display(id: 40001, uuid: "external")
+        let main = SimulatedTopologyBackend.display(id: 40000, uuid: "main", isMain: true)
+        let secondExternal = SimulatedTopologyBackend.display(id: 40002, uuid: "second")
+        let backend = SimulatedTopologyBackend(displays: [external, main, secondExternal])
+        let model = DisplayModel(backend: backend)
+
+        XCTAssertEqual(ScreenMode.current(for: model.displays), .extend)
+        model.applyScreenMode(.mirror)
+        XCTAssertEqual(ScreenMode.current(for: model.displays), .mirror)
+        XCTAssertEqual(backend.mirrorSource(of: external.id), main.id)
+        XCTAssertEqual(backend.mirrorSource(of: secondExternal.id), main.id)
+        XCTAssertNotNil(model.confirmationDeadline)
+        model.keep()
+
+        model.applyScreenMode(.extend)
+        XCTAssertEqual(ScreenMode.current(for: model.displays), .extend)
+        XCTAssertNotNil(model.confirmationDeadline)
+        model.revert()
+        XCTAssertEqual(ScreenMode.current(for: model.displays), .mirror)
+        XCTAssertNil(model.confirmationDeadline)
+    }
+}

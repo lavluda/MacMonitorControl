@@ -12,7 +12,10 @@ MacMonitorControl is a native macOS menu bar app for managing built-in and exter
 
 - Identify and rename displays and select them from a live desktop layout.
 - Change available resolutions, scaling and refresh rates, arrange displays, set the main display, and mirror screens.
+- Switch all connected screens between **Extend** and **Mirror** from **Screen mode**.
+- Save named layouts for the same set of monitors. Layouts restore arrangement, the main display, and mirroring.
 - Adjust software dimming per display or use optional global dimming shortcuts.
+- Enable **Reconnect Shortcut** in Settings to reconnect available displays with **⌃⌥⌘R**.
 - Disconnect and reconnect an external display while another desktop display is active. Switch inputs using the monitor’s controls.
 
 Display mode and layout changes revert after 15 seconds unless you choose **Keep**. If you lose the picture during a preview, wait for the timer. Disconnect uses an undocumented macOS API and can vary by OS version, monitor, and connection. The Mac App Store requires public APIs. [Apple App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/#software-requirements)
