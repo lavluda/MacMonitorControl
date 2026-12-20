@@ -277,8 +277,14 @@ final class DisplayModel: ObservableObject {
     }
 
     func setDimming(_ amount: Double, display id: CGDirectDisplayID) {
-        guard extendedDisplays.contains(where: { $0.id == id }) else { return }
-        dimming[id] = min(max(amount, 0), dimmingLimit)
+        setDimming(amount, displays: [id])
+    }
+
+    func setDimming(_ amount: Double, displays ids: Set<CGDirectDisplayID>) {
+        let targets = Set(extendedDisplays.map(\.id)).intersection(ids)
+        guard !targets.isEmpty else { return }
+        let level = min(max(amount, 0), dimmingLimit)
+        for id in targets { dimming[id] = level }
         updateDimming()
     }
 

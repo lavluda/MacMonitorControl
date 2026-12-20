@@ -267,6 +267,42 @@ final class MonitorSpeakersTests: XCTestCase {
 
     // MARK: Volume keys
 
+    func testGroupLevelsLinkEligibleMembersAndSurviveDisplayIDChanges() async throws {
+        let builtIn = SimulatedTopologyBackend.display(id: 40001, uuid: "built-in", isMain: true)
+        let external = SimulatedTopologyBackend.display(id: 2, uuid: "external")
+        let other = SimulatedTopologyBackend.display(id: 3, uuid: "other")
+        let backend = SimulatedTopologyBackend(displays: [builtIn, external, other])
+        ddc.values[2]?[.brightness] = VCPReading(current: 50, maximum: 80)
+        ddc.values[3]?[.brightness] = VCPReading(current: 60, maximum: 100)
+        // Use real DDC fixture IDs but avoid putting dimming overlays on real screens.
+        let model = DisplayModel(backend: backend, defaults: defaults)
+        let controls = await makeSpeakers()
+        var groups = DisplayGroups(model: model, controls: controls, defaults: defaults)
+        XCTAssertTrue(groups.save(name: "Desk", members: ["built-in", "external", "other"]))
+        XCTAssertTrue(groups.save(name: "Solo", members: ["external"]))
+        groups.select(try XCTUnwrap(groups.groups.first { $0.name == "Desk" }))
+        groups.setBrightness(0.5)
+        await controls.waitForWrites()
+        let values = Dictionary(uniqueKeysWithValues: ddc.writes.map { ($0.display, $0.value) })
+        XCTAssertEqual(values, [2: 40, 3: 50])
+
+        backend.reassignID(from: 2, to: 40002)
+        backend.reassignID(from: 3, to: 40003)
+        model.refresh()
+        groups = DisplayGroups(model: model, controls: controls, defaults: defaults)
+        XCTAssertEqual(groups.selected?.name, "Desk")
+        XCTAssertTrue(groups.brightnessMembers.isEmpty)
+        groups.handleShortcut(4)
+        XCTAssertEqual(model.dimming, [40001: 0.05, 40002: 0.05, 40003: 0.05])
+
+        backend.removeDisplay(40002)
+        model.refresh()
+        XCTAssertEqual(groups.onlineMembers.count, 2)
+        XCTAssertEqual(groups.selected?.members.count, 3)
+        groups.handleShortcut(3)
+        XCTAssertEqual(model.dimming, [40001: 0, 40003: 0])
+    }
+
     func testKeysRouteOnlyToTheMonitorPlayingAudio() {
         let states: [CGDirectDisplayID: MonitorControls.State] = [
             2: .init(volume: 25, maximum: 100, muted: false), 3: .init(volume: 17, maximum: 100, muted: nil)

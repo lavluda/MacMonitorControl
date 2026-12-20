@@ -3,13 +3,25 @@ import SwiftUI
 
 @main
 struct MacMonitorControlApp: App {
-    @StateObject private var model = DisplayModel()
-    @StateObject private var monitorControls = MonitorControls()
+    @StateObject private var model: DisplayModel
+    @StateObject private var monitorControls: MonitorControls
+    @StateObject private var displayGroups: DisplayGroups
     @StateObject private var displayPreview = DisplayPreview()
+
+    init() {
+        let model = DisplayModel()
+        let controls = MonitorControls()
+        _model = StateObject(wrappedValue: model)
+        _monitorControls = StateObject(wrappedValue: controls)
+        _displayGroups = StateObject(wrappedValue: DisplayGroups(model: model, controls: controls))
+    }
 
     var body: some Scene {
         MenuBarExtra("Mac Monitor Control", systemImage: "display") {
-            MonitorMenu(model: model, monitorControls: monitorControls, displayPreview: displayPreview)
+            MonitorMenu(
+                model: model, monitorControls: monitorControls, displayPreview: displayPreview,
+                displayGroups: displayGroups
+            )
                 .onAppear {
                     model.refresh()
                     monitorControls.refresh()
@@ -23,6 +35,7 @@ private struct MonitorMenu: View {
     @ObservedObject var model: DisplayModel
     @ObservedObject var monitorControls: MonitorControls
     @ObservedObject var displayPreview: DisplayPreview
+    @ObservedObject var displayGroups: DisplayGroups
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var savingLayout = false
     @State private var layoutName = ""
@@ -33,6 +46,10 @@ private struct MonitorMenu: View {
     @State private var pendingInput: (display: CGDirectDisplayID, input: MonitorInput, state: MonitorControls.InputState)?
     @State private var disconnectAfterInputSwitch = false
     @State private var choosingPreviewWindow = false
+    @State private var editingGroup = false
+    @State private var groupID: UUID?
+    @State private var groupName = ""
+    @State private var groupMembers: Set<String> = []
     @FocusState private var nameFocused: Bool
 
     private var isBusy: Bool {
@@ -59,6 +76,7 @@ private struct MonitorMenu: View {
                     }
                     if let error = model.error { errorNotice(error) { model.error = nil } }
                     if let error = displayPreview.error { errorNotice(error) { displayPreview.error = nil } }
+                    if let error = displayGroups.error { errorNotice(error) { displayGroups.error = nil } }
                     if let notice = monitorControls.notice { errorNotice(notice) { monitorControls.notice = nil } }
                     if let notice = monitorControls.volumeKeysNotice { errorNotice(notice) }
                     if savingLayout {
@@ -103,6 +121,11 @@ private struct MonitorMenu: View {
 
                     if !model.disconnectedDisplays.isEmpty {
                         disconnectedDisplays.disabled(isBusy)
+                    }
+
+                    if editingGroup || displayGroups.selected != nil {
+                        Divider()
+                        groupControls.disabled(isBusy)
                     }
 
                     if let display = model.selectedDisplay {
@@ -334,6 +357,72 @@ private struct MonitorMenu: View {
                 }
             }
         }
+    }
+
+    private var groupControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if editingGroup {
+                sectionTitle(groupID == nil ? "New Display Group" : "Edit Display Group")
+                TextField("Group name", text: $groupName)
+                ForEach(displayGroups.eligibleDisplays) { display in
+                    if let id = display.persistentID {
+                        Toggle(model.name(for: display), isOn: Binding(
+                            get: { groupMembers.contains(id) },
+                            set: { enabled in
+                                if enabled { groupMembers.insert(id) } else { groupMembers.remove(id) }
+                            }
+                        ))
+                    }
+                }
+                let available = Set(displayGroups.eligibleDisplays.compactMap(\.persistentID))
+                let unavailable = groupMembers.subtracting(available)
+                if !unavailable.isEmpty {
+                    Button("Remove \(unavailable.count) unavailable members") { groupMembers.subtract(unavailable) }
+                }
+                HStack {
+                    Button("Cancel") { editingGroup = false }
+                    Button("Save Group") {
+                        if displayGroups.save(name: groupName, members: groupMembers, editing: groupID) {
+                            editingGroup = false
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(groupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || groupMembers.isEmpty)
+                }
+            } else if let group = displayGroups.selected {
+                sectionTitle(group.name)
+                Text("\(displayGroups.onlineMembers.count) of \(group.members.count) displays connected")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if !displayGroups.brightnessMembers.isEmpty {
+                    groupSlider("Group hardware brightness", range: 0...1, value: Binding(
+                        get: { displayGroups.brightness }, set: displayGroups.setBrightness
+                    ))
+                }
+                if !displayGroups.dimmingMembers.isEmpty {
+                    groupSlider("Group software dimming", range: 0...0.75, value: Binding(
+                        get: { displayGroups.dimming }, set: displayGroups.setDimming
+                    ))
+                }
+            }
+        }
+    }
+
+    private func groupSlider(_ title: String, range: ClosedRange<Double>, value: Binding<Double>) -> some View {
+        let percent = value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))
+        return VStack(alignment: .leading, spacing: 4) {
+            controlTitle(title, value: percent)
+            Slider(value: value, in: range) { Text(title) }
+                .labelsHidden()
+                .accessibilityValue(percent)
+        }
+    }
+
+    private func editGroup(_ group: DisplayGroup?) {
+        groupID = group?.id
+        groupName = group?.name ?? ""
+        groupMembers = group?.members ?? []
+        editingGroup = true
     }
 
     private func sectionTitle(_ title: String) -> some View {
@@ -669,6 +758,39 @@ private struct MonitorMenu: View {
         HStack {
             Menu("Settings", systemImage: "gearshape") {
                 Toggle("Launch at Login", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
+                Menu("Display Groups") {
+                    Button("New Group…") { editGroup(nil) }
+                        .disabled(displayGroups.eligibleDisplays.isEmpty)
+                    if !displayGroups.groups.isEmpty {
+                        Divider()
+                        Button("No Active Group") {
+                            editingGroup = false
+                            displayGroups.select(nil)
+                        }
+                        ForEach(displayGroups.groups) { group in
+                            Button {
+                                editingGroup = false
+                                displayGroups.select(group)
+                            } label: {
+                                if group.id == displayGroups.selectedID { Label(group.name, systemImage: "checkmark") }
+                                else { Text(group.name) }
+                            }
+                        }
+                    }
+                    if let group = displayGroups.selected {
+                        Divider()
+                        Button("Edit Selected Group…") { editGroup(group) }
+                        Button("Delete Selected Group", role: .destructive) {
+                            editingGroup = false
+                            displayGroups.delete(group)
+                        }
+                    }
+                    Divider()
+                    Toggle("Group Shortcuts (⌃⌥⌘ + arrows)", isOn: Binding(
+                        get: { displayGroups.shortcutsEnabled }, set: displayGroups.setShortcutsEnabled
+                    ))
+                }
+                .disabled(isBusy)
                 Menu(model.isKeepingMacAwake ? "Keep Mac Awake (On)" : "Keep Mac Awake") {
                     Button {
                         model.keepAwakeWhileConnected(to: nil)

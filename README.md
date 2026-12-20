@@ -50,6 +50,12 @@ See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shar
 - Enable **Volume Keys Adjust Monitor Speakers** to control a compatible monitor while it plays audio. This requires Accessibility permission. The app yields the keys while MonitorControl is running.
 - Set **Keep Mac Awake** for a chosen external display to prevent idle system sleep while the display is connected. Enable **Launch at Login** to make the app available when you sign in.
 
+### Display groups
+
+- In **Settings → Display Groups**, create a named group, choose its members, then select it to show the linked controls in the panel. Group membership follows displays across reconnects. A disconnected display rejoins the controls when it returns.
+- **Group hardware brightness** sets the same percentage of each supported monitor’s own brightness range. **Group software dimming** applies one overlay level to the group’s active desktop displays.
+- Enable **Group Shortcuts** to adjust the selected group. Use **⌃⌥⌘← / →** for brightness and **⌃⌥⌘↓ / ↑** for dimming.
+
 ## Requirements
 
 - **macOS 14 or later** is the deployment target. Xcode 27.3 was used for the latest verified build.
@@ -82,7 +88,7 @@ Display identifiers, aliases, and app preferences stay local. Picture-in-picture
 | Phase | Features | What to verify |
 | --- | --- | --- |
 | 1 · Display preview | Display and window picture-in-picture, edge cropping, and quarter-turn rotation are implemented. | Screen Recording permission, closing the preview, display removal, and avoiding a recursive preview. |
-| 2 · Multi-display workflows | Named display groups, linked hardware brightness and software dimming, and shortcuts for groups and presets. | Distinct display identities across wake and hot-plug, mixed DDC support, and rollback for layout changes. |
+| 2 · Multi-display workflows | Named display groups, linked brightness and dimming, and shortcuts for the selected group are implemented. | Continue testing mixed DDC support, identical displays, wake, and hot-plug. |
 | 3 · Color and automation | Color profile selection and favorites, reversible image adjustments, Shortcuts actions, and local scripting. | Profile switching and recovery, permission prompts, and clear errors for unsupported settings. |
 | 4 · Advanced modes | Prototype flexible HiDPI, configurable virtual displays, HDR/XDR controls, and display overrides. | Check API availability per macOS version, safe rollback, and hardware support before shipping. Review any new undocumented API dependency first. |
 
