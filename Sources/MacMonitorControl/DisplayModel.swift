@@ -105,17 +105,17 @@ final class DisplayModel: ObservableObject {
         })
         if !changingConnection {
             disconnectedDisplays.removeAll { display in
-                guard let id = display.identity.resolve(in: snapshot.registered),
-                      displays.contains(where: { $0.id == id }),
-                      backend.isConnected(id) else { return false }
+                guard let id = display.identity.matches(in: snapshot.registered).first(where: { id in
+                    displays.contains(where: { $0.id == id }) && backend.isConnected(id)
+                }) else { return false }
                 if dimming[id] == nil, let previous = display.dimming { dimming[id] = previous }
                 return true
             }
             var trackedIDs = Set<CGDirectDisplayID>()
             for index in disconnectedDisplays.indices {
-                let id = disconnectedDisplays[index].identity.resolve(in: snapshot.registered)
-                if let id { trackedIDs.insert(id) }
-                disconnectedDisplays[index].canReconnect = id.map(snapshot.inactiveIDs.contains) ?? false
+                let ids = disconnectedDisplays[index].identity.matches(in: snapshot.registered)
+                trackedIDs.formUnion(ids)
+                disconnectedDisplays[index].canReconnect = ids.contains(where: snapshot.inactiveIDs.contains)
             }
             for id in snapshot.inactiveIDs.sorted() where !trackedIDs.contains(id) {
                 guard let identity = snapshot.registered[id] else { continue }
@@ -369,9 +369,9 @@ final class DisplayModel: ObservableObject {
         if !connected { disconnectedDisplays.append(display) }
 
         for attempt in 0...8 {
-            let currentID = display.identity.resolve(in: try backend.registeredDisplays())
-            if connected, let currentID, backend.isConnected(currentID) { return currentID }
-            if !connected, !backend.isConnected(currentID ?? display.originalID) { return nil }
+            let ids = display.identity.matches(in: try backend.registeredDisplays())
+            if connected, let currentID = ids.first(where: backend.isConnected) { return currentID }
+            if !connected, !backend.isConnected(ids.count == 1 ? ids[0] : display.originalID) { return nil }
             if attempt < 8 { try await clock.sleep(for: .milliseconds(250)) }
         }
         throw ConnectionError.stateUnchanged(connected: connected)

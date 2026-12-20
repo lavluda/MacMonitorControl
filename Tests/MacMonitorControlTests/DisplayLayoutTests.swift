@@ -90,7 +90,7 @@ final class DisplayConnectionTests: XCTestCase {
         XCTAssertNil(noSerial.resolve(in: [3: noSerial]))
     }
 
-    func testRecoveryFindsOnlyUnambiguousInactiveExternalDisplays() {
+    func testRecoveryListsEachInactiveExternalMonitorOnce() {
         let laptop = DisplayConnection.Identity(uuid: "laptop", vendor: 10, model: 20, serial: 1, isBuiltIn: true)
         let monitor = DisplayConnection.Identity(uuid: nil, vendor: 10, model: 20, serial: 2)
         let ghost = DisplayConnection.Identity(uuid: nil, vendor: 0, model: 0, serial: 0)
@@ -102,9 +102,15 @@ final class DisplayConnectionTests: XCTestCase {
         XCTAssertTrue(DisplayConnection.recoverableDisconnectedIDs(
             registered: registered, isConnected: { $0 == 4 }
         ).isEmpty)
+        // A stale duplicate registration of the same monitor yields one entry, and none once either ID is live.
+        let duplicated = registered.merging([5: monitor]) { original, _ in original }
+        XCTAssertEqual(DisplayConnection.recoverableDisconnectedIDs(
+            registered: duplicated, isConnected: { _ in false }
+        ), [4])
         XCTAssertTrue(DisplayConnection.recoverableDisconnectedIDs(
-            registered: registered.merging([5: monitor]) { original, _ in original }, isConnected: { _ in false }
+            registered: duplicated, isConnected: { $0 == 5 }
         ).isEmpty)
+        XCTAssertEqual(monitor.matches(in: duplicated), [4, 5])
     }
 
     func testWindowServerListContainsOnlineDisplays() throws {
