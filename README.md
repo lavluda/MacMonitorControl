@@ -30,6 +30,7 @@ See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shar
 - When switching to a different input, enable **Move Mac windows off this display** to disconnect it from the Mac desktop after the monitor confirms the switch. To return after a disconnect, select the Mac’s input using the monitor’s controls, then click **Reconnect**.
 - Set an external monitor’s **Speaker volume** and mute over the display cable (DDC/CI), for HDMI audio where the macOS volume slider is unavailable. Turn on **Volume Keys Adjust Monitor Speakers** in Settings to use the volume keys while that monitor plays audio; this needs Accessibility access and stays off while MonitorControl is running.
 - Enable **Reconnect Shortcut** in Settings to reconnect available displays with **⌃⌥⌘R**.
+- Use **Settings → Keep Mac Awake** to prevent idle system sleep while a chosen external display is connected. The Mac releases the request when the display disconnects or the app quits. Display sleep and manual system sleep remain available.
 - Disconnect and reconnect an external display while another desktop display is active. Switch inputs using the monitor’s controls.
 - Use **Settings → Copy Display Diagnostics** to share what macOS reports about your displays. The report omits serial numbers, display UUIDs, and custom names.
 

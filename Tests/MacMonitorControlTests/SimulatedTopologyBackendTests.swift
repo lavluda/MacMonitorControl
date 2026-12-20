@@ -49,6 +49,29 @@ final class SimulatedTopologyBackendTests: XCTestCase {
         XCTAssertFalse(DisplayTopology(backend.displays()).matches(DisplayTopology([1: "A", 2: "B"])))
     }
 
+    func testKeepAwakeFollowsChosenDisplayAcrossDisconnectAndReconnect() throws {
+        let suite = "MacMonitorControl-keep-awake-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let backend = makeBackend()
+        let model = DisplayModel(backend: backend, defaults: defaults)
+        let display = try XCTUnwrap(model.displays.first { $0.id == 2 })
+        defer { model.keepAwakeWhileConnected(to: nil) }
+
+        model.keepAwakeWhileConnected(to: display)
+        XCTAssertTrue(model.isKeepingMacAwake)
+        let identity = backend.identity(for: display.id)
+        try backend.setConnected(false, identity: identity, expectedID: display.id)
+        model.refresh()
+        XCTAssertFalse(model.isKeepingMacAwake)
+        XCTAssertEqual(model.keepAwakeDisplayID, display.persistentID)
+        try backend.setConnected(true, identity: identity, expectedID: nil)
+        model.refresh()
+        XCTAssertTrue(model.isKeepingMacAwake)
+        model.keepAwakeWhileConnected(to: nil)
+        XCTAssertFalse(model.isKeepingMacAwake)
+    }
+
     func testSoftDisconnectHidesDisplayFromOnlineList() throws {
         let backend = makeBackend()
         let identity = backend.identity(for: 2)

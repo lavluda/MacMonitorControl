@@ -622,6 +622,23 @@ private struct MonitorMenu: View {
         HStack {
             Menu("Settings", systemImage: "gearshape") {
                 Toggle("Launch at Login", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
+                Menu(model.isKeepingMacAwake ? "Keep Mac Awake (On)" : "Keep Mac Awake") {
+                    Button {
+                        model.keepAwakeWhileConnected(to: nil)
+                    } label: {
+                        if model.keepAwakeDisplayID == nil { Label("Off", systemImage: "checkmark") }
+                        else { Text("Off") }
+                    }
+                    ForEach(model.keepAwakeDisplays) { display in
+                        Button {
+                            model.keepAwakeWhileConnected(to: display)
+                        } label: {
+                            let title = "While \(model.name(for: display)) is connected"
+                            if display.persistentID == model.keepAwakeDisplayID { Label(title, systemImage: "checkmark") }
+                            else { Text(title) }
+                        }
+                    }
+                }
                 Toggle("Global Dimming Shortcuts", isOn: Binding(
                     get: { model.shortcutsEnabled }, set: model.setShortcutsEnabled
                 ))

@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Carbon
 import Combine
+import IOKit.pwr_mgt
 import OSLog
 
 @MainActor
@@ -23,6 +24,8 @@ final class DisplayModel: ObservableObject {
     var changingConnection: Bool { connectionProgress != nil }
     @Published private(set) var layoutPresets: [DisplayLayoutPreset] = []
     @Published private(set) var layoutShortcutPresetID: UUID?
+    @Published private(set) var keepAwakeDisplayID: String?
+    private var idleSleepAssertion: IOPMAssertionID?
     private let defaults: UserDefaults
     private var canSavePresets = true
     @Published private var aliases = UserDefaults.standard.dictionary(forKey: "displayAliases") as? [String: String] ?? [:]
@@ -71,6 +74,7 @@ final class DisplayModel: ObservableObject {
         self.defaults = defaults
         self.backend = backend ?? CoreGraphicsBackend()
         self.clock = clock ?? SystemTransactionClock()
+        keepAwakeDisplayID = defaults.string(forKey: "keepAwakeDisplayID")
         if let data = defaults.data(forKey: "displayLayoutPresets.v1") {
             do {
                 layoutPresets = try JSONDecoder().decode([DisplayLayoutPreset].self, from: data)
@@ -97,6 +101,10 @@ final class DisplayModel: ObservableObject {
         }
     }
 
+    deinit {
+        if let idleSleepAssertion { IOPMAssertionRelease(idleSleepAssertion) }
+    }
+
     func refresh() { refresh(reconcile: true) }
 
     /// `reconcile: false` is used right after a revert so a failed revert cannot re-enter itself.
@@ -104,6 +112,7 @@ final class DisplayModel: ObservableObject {
         let previous = displays
         let snapshot = displaySnapshot()
         displays = snapshot.displays
+        updateIdleSleepAssertion()
         var currentIDs = DisplayTopology(previous).reidentifiedIDs(in: DisplayTopology(displays))
         let previousUUIDs = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0.persistentID) })
         for display in displays where previousUUIDs[display.id] == .some(display.persistentID) {
@@ -144,6 +153,45 @@ final class DisplayModel: ObservableObject {
 
         if reconcile, let outcome = coordinator.reconcile() {
             finishRevert(outcome, fallbackMessage: DisplayChangeError.topologyChanged.localizedDescription)
+        }
+    }
+
+    var keepAwakeDisplays: [Display] {
+        displays.filter { !$0.isBuiltIn && aliasKey(for: $0) != nil }
+    }
+
+    var isKeepingMacAwake: Bool { idleSleepAssertion != nil }
+
+    func keepAwakeWhileConnected(to display: Display?) {
+        if let display {
+            guard keepAwakeDisplays.contains(where: { $0.id == display.id && $0.persistentID == display.persistentID }) else { return }
+        }
+        keepAwakeDisplayID = display?.persistentID
+        defaults.set(keepAwakeDisplayID, forKey: "keepAwakeDisplayID")
+        updateIdleSleepAssertion()
+    }
+
+    private func updateIdleSleepAssertion() {
+        let shouldKeepAwake = keepAwakeDisplays.contains { $0.persistentID == keepAwakeDisplayID }
+        if shouldKeepAwake, idleSleepAssertion == nil {
+            var assertion: IOPMAssertionID = 0
+            let result = IOPMAssertionCreateWithName(
+                kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
+                IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                "MacMonitorControl: keep awake while display is connected" as CFString,
+                &assertion
+            )
+            if result == kIOReturnSuccess {
+                idleSleepAssertion = assertion
+            } else {
+                error = "macOS couldn’t prevent idle sleep."
+            }
+        } else if !shouldKeepAwake, let assertion = idleSleepAssertion {
+            if IOPMAssertionRelease(assertion) == kIOReturnSuccess {
+                idleSleepAssertion = nil
+            } else {
+                error = "macOS couldn’t release the keep-awake request."
+            }
         }
     }
 
