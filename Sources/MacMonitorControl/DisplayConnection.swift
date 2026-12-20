@@ -7,34 +7,43 @@ enum DisplayConnection {
         let vendor: UInt32
         let model: UInt32
         let serial: UInt32
+        let isBuiltIn: Bool
 
         init(id: CGDirectDisplayID) {
             self.init(
                 uuid: DisplaySystem.persistentID(for: id),
                 vendor: CGDisplayVendorNumber(id),
                 model: CGDisplayModelNumber(id),
-                serial: CGDisplaySerialNumber(id)
+                serial: CGDisplaySerialNumber(id),
+                isBuiltIn: CGDisplayIsBuiltin(id) != 0
             )
         }
 
-        init(uuid: String?, vendor: UInt32, model: UInt32, serial: UInt32) {
+        init(uuid: String?, vendor: UInt32, model: UInt32, serial: UInt32, isBuiltIn: Bool = false) {
             self.uuid = uuid
             self.vendor = vendor
             self.model = model
             self.serial = serial
+            self.isBuiltIn = isBuiltIn
         }
 
         func resolve(in candidates: [CGDirectDisplayID: Identity]) -> CGDirectDisplayID? {
+            let found = matches(in: candidates)
+            return found.count == 1 ? found.first : nil
+        }
+
+        /// Every candidate this identity could be, in ID order. macOS can keep stale registrations of a
+        /// re-plugged monitor that has no UUID, so one monitor may match several IDs.
+        func matches(in candidates: [CGDirectDisplayID: Identity]) -> [CGDirectDisplayID] {
             if let uuid {
-                let matches = candidates.filter { $0.value.uuid == uuid }
-                if !matches.isEmpty { return matches.count == 1 ? matches.first?.key : nil }
+                let found = candidates.filter { $0.value.uuid == uuid }.keys.sorted()
+                if !found.isEmpty { return found }
             }
 
-            guard vendor != 0, model != 0, serial != 0 else { return nil }
-            let matches = candidates.filter {
+            guard vendor != 0, model != 0, serial != 0 else { return [] }
+            return candidates.filter {
                 $0.value.vendor == vendor && $0.value.model == model && $0.value.serial == serial
-            }
-            return matches.count == 1 ? matches.first?.key : nil
+            }.keys.sorted()
         }
     }
 
@@ -64,23 +73,52 @@ enum DisplayConnection {
         CGDisplayIsActive(id) != 0 || CGDisplayIsInMirrorSet(id) != 0
     }
 
+    static func recoverableDisconnectedIDs(
+        registered: [CGDirectDisplayID: Identity],
+        isConnected: (CGDirectDisplayID) -> Bool
+    ) -> Set<CGDirectDisplayID> {
+        // One entry per monitor: the lowest ID of a group of matches, and only while none of them is connected.
+        Set(registered.compactMap { id, identity -> CGDirectDisplayID? in
+            let group = identity.matches(in: registered)
+            guard !identity.isBuiltIn, group.first == id, !group.contains(where: isConnected) else { return nil }
+            return id
+        })
+    }
+
     static func setConnected(_ connected: Bool, identity: Identity, expectedID: CGDirectDisplayID? = nil) throws {
         guard let api else { throw ConnectionError.unavailable }
         // Quartz's online list omits displays that have been disconnected in software.
-        let candidates = try registeredDisplays()
-        guard let id = identity.resolve(in: candidates), expectedID == nil || expectedID == id,
-              CGDisplayIsBuiltin(id) == 0 else { throw ConnectionError.couldNotLocate }
+        let ids = identity.matches(in: try registeredDisplays()).filter {
+            (expectedID == nil || expectedID == $0) && CGDisplayIsBuiltin($0) == 0
+        }
+        guard !ids.isEmpty else { throw ConnectionError.couldNotLocate }
 
-        guard isConnected(id) != connected else { return }
-        if !connected {
-            let desktopIDs = Set(DisplaySystem.onlineIDs().filter {
-                CGDisplayIsActive($0) != 0 && CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay
-            })
-            guard canDisconnect(id, desktopIDs: desktopIDs) else { throw ConnectionError.lastDisplay }
+        if connected {
+            guard !ids.contains(where: isConnected) else { return }
+            // Stale registrations of the same monitor fail to enable, so try each until one does.
+            var lastError: Error = ConnectionError.couldNotLocate
+            for id in ids {
+                do {
+                    return try DisplaySystem.configure(.forAppOnly) { config in api.configure(config, id, true) }
+                } catch DisplayChangeError.quartz(.illegalArgument) {
+                    // macOS keeps an unplugged monitor registered but refuses to enable it.
+                    lastError = ConnectionError.notAttached
+                } catch {
+                    lastError = error
+                }
+            }
+            throw lastError
         }
 
+        guard ids.count == 1, let id = ids.first else { throw ConnectionError.couldNotLocate }
+        guard isConnected(id) else { return }
+        let desktopIDs = Set(DisplaySystem.onlineIDs().filter {
+            CGDisplayIsActive($0) != 0 && CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay
+        })
+        guard canDisconnect(id, desktopIDs: desktopIDs) else { throw ConnectionError.lastDisplay }
+
         try DisplaySystem.configure(.forAppOnly) { config in
-            api.configure(config, id, connected)
+            api.configure(config, id, false)
         }
     }
 
@@ -103,6 +141,7 @@ enum DisplayConnection {
 enum ConnectionError: LocalizedError {
     case unavailable
     case couldNotLocate
+    case notAttached
     case lastDisplay
     case stateUnchanged(connected: Bool)
 
@@ -110,6 +149,7 @@ enum ConnectionError: LocalizedError {
         switch self {
         case .unavailable: "Display disconnect is unavailable on this version of macOS."
         case .couldNotLocate: "The Mac couldn’t identify this display. Check its input and HDMI cable, then try again."
+        case .notAttached: "The Mac can’t reach this display. Check that its cable is plugged in, then try again."
         case .lastDisplay: "Connect another usable display before disconnecting this one."
         case .stateUnchanged(let connected):
             connected ? "The display hasn’t reconnected. Check its input and try again."

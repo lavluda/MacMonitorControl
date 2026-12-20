@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon
 import Combine
 
 @MainActor
@@ -13,8 +14,12 @@ final class DisplayModel: ObservableObject {
     @Published private(set) var confirmationDeadline: Date?
     @Published var error: String?
     @Published private(set) var shortcutsEnabled = false
+    @Published private(set) var reconnectShortcutEnabled = false
     @Published private(set) var disconnectedDisplays: [DisconnectedDisplay] = []
     @Published private(set) var changingConnection = false
+    @Published private(set) var layoutPresets: [DisplayLayoutPreset] = []
+    private let defaults: UserDefaults
+    private var canSavePresets = true
     @Published private var aliases = UserDefaults.standard.dictionary(forKey: "displayAliases") as? [String: String] ?? [:]
 
     struct DisconnectedDisplay: Identifiable {
@@ -22,27 +27,48 @@ final class DisplayModel: ObservableObject {
         let originalID: CGDirectDisplayID
         let name: String
         let identity: DisplayConnection.Identity
+        var dimming: Double?
+        var canReconnect = true
     }
 
-    private struct Preview {
-        let topology: DisplayTopology
-        let before: [Display]
-        let apply: (CGDisplayConfigRef) -> CGError
-    }
-
+    private let backend: DisplayTopologyBackend
+    private let clock: TransactionClock
+    private lazy var coordinator: TransactionCoordinator = {
+        let coordinator = TransactionCoordinator(backend: backend, clock: clock) { [weak self] in
+            self?.displaySnapshot().displays ?? []
+        }
+        coordinator.onAutoRevert = { [weak self] outcome in self?.finishRevert(outcome) }
+        return coordinator
+    }()
     private let overlays = DisplayOverlays()
-    private lazy var shortcuts = GlobalDimmingShortcuts { [weak self] amount in
-        self?.changeDimmingForAll(by: amount)
+    private lazy var shortcuts = GlobalShortcuts(
+        signature: 0x4D4D4354, codes: [kVK_ANSI_LeftBracket, kVK_ANSI_RightBracket], modifiers: controlKey | optionKey
+    ) { [weak self] key in
+        self?.changeDimmingForAll(by: key == 1 ? 0.1 : -0.1)
+    }
+    private lazy var reconnectShortcut = GlobalShortcuts(
+        signature: 0x4D4D4352, codes: [kVK_ANSI_R], modifiers: controlKey | optionKey | cmdKey
+    ) { [weak self] _ in
+        self?.reconnectAll()
     }
     private var observers = Set<AnyCancellable>()
-    private var preview: Preview?
-    private var revertTimer: Task<Void, Never>?
     private let dimmingLimit = 0.75
 
     var selectedDisplay: Display? { displays.first { $0.id == selectedID } }
     var extendedDisplays: [Display] { displays.filter { !$0.isMirrored } }
 
-    init() {
+    init(backend: DisplayTopologyBackend? = nil, clock: TransactionClock? = nil, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.backend = backend ?? CoreGraphicsBackend()
+        self.clock = clock ?? SystemTransactionClock()
+        if let data = defaults.data(forKey: "displayLayoutPresets.v1") {
+            do {
+                layoutPresets = try JSONDecoder().decode([DisplayLayoutPreset].self, from: data)
+            } catch {
+                canSavePresets = false
+                self.error = LayoutPresetError.unreadableStore.localizedDescription
+            }
+        }
         refresh()
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .receive(on: DispatchQueue.main)
@@ -52,38 +78,71 @@ final class DisplayModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }
             .store(in: &observers)
-        if UserDefaults.standard.bool(forKey: "globalDimmingShortcuts") {
-            setShortcutsEnabled(true)
-        }
+        if defaults.bool(forKey: "globalDimmingShortcuts") { setShortcutsEnabled(true) }
+        if defaults.bool(forKey: "globalReconnectShortcut") { setReconnectShortcutEnabled(true) }
     }
 
-    func refresh() {
-        let previousIDs = Dictionary(uniqueKeysWithValues: displays.map { ($0.id, $0.persistentID) })
-        displays = DisplaySystem.displays()
-        let topology = DisplayTopology(displays)
-        if !disconnectedDisplays.isEmpty, let candidates = try? DisplayConnection.registeredDisplays() {
-            if !changingConnection {
-                disconnectedDisplays.removeAll {
-                    guard let id = $0.identity.resolve(in: candidates) else { return false }
-                    return DisplayConnection.isConnected(id)
-                }
+    func refresh() { refresh(reconcile: true) }
+
+    /// `reconcile: false` is used right after a revert so a failed revert cannot re-enter itself.
+    private func refresh(reconcile: Bool) {
+        let previous = displays
+        let snapshot = displaySnapshot()
+        displays = snapshot.displays
+        var currentIDs = DisplayTopology(previous).reidentifiedIDs(in: DisplayTopology(displays))
+        let previousUUIDs = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0.persistentID) })
+        for display in displays where previousUUIDs[display.id] == .some(display.persistentID) {
+            currentIDs[display.id] = display.id
+        }
+        let nextSelection = selectedID.flatMap { currentIDs[$0] } ?? displays.first?.id
+        if selectedID != nextSelection {
+            selectedID = nextSelection
+        } else {
+            reloadModes()
+        }
+        dimming = Dictionary(uniqueKeysWithValues: dimming.compactMap { id, amount in
+            currentIDs[id].map { ($0, amount) }
+        })
+        if !changingConnection {
+            disconnectedDisplays.removeAll { display in
+                guard let id = display.identity.matches(in: snapshot.registered).first(where: { id in
+                    displays.contains(where: { $0.id == id }) && backend.isConnected(id)
+                }) else { return false }
+                if dimming[id] == nil, let previous = display.dimming { dimming[id] = previous }
+                return true
             }
-            let inactiveIDs = Set(disconnectedDisplays.compactMap { $0.identity.resolve(in: candidates) })
-            displays.removeAll { inactiveIDs.contains($0.id) && !DisplayConnection.isConnected($0.id) }
-        }
-        if !displays.contains(where: { $0.id == selectedID }) {
-            selectedID = displays.first?.id
-        }
-        reloadModes()
-        dimming = dimming.filter { id, _ in
-            displays.contains { $0.id == id && previousIDs[id] == .some($0.persistentID) }
+            var trackedIDs = Set<CGDirectDisplayID>()
+            for index in disconnectedDisplays.indices {
+                let ids = disconnectedDisplays[index].identity.matches(in: snapshot.registered)
+                trackedIDs.formUnion(ids)
+                disconnectedDisplays[index].canReconnect = ids.contains(where: snapshot.inactiveIDs.contains)
+            }
+            for id in snapshot.inactiveIDs.sorted() where !trackedIDs.contains(id) {
+                guard let identity = snapshot.registered[id] else { continue }
+                let name = identity.uuid.flatMap { aliases[$0] } ?? "External Display \(id)"
+                disconnectedDisplays.append(DisconnectedDisplay(
+                    originalID: id, name: name, identity: identity, dimming: nil
+                ))
+            }
         }
         updateDimming()
 
-        if let preview, !topology.ids.isEmpty, !preview.topology.matches(topology) {
-            revert()
-            if error == nil { error = DisplayChangeError.topologyChanged.localizedDescription }
+        if reconcile, let outcome = coordinator.reconcile() {
+            finishRevert(outcome, fallbackMessage: DisplayChangeError.topologyChanged.localizedDescription)
         }
+    }
+
+    private func displaySnapshot() -> (
+        displays: [Display],
+        registered: [CGDirectDisplayID: DisplayConnection.Identity],
+        inactiveIDs: Set<CGDirectDisplayID>
+    ) {
+        let online = backend.displays()
+        guard let registered = try? backend.registeredDisplays() else { return (online, [:], []) }
+        let inactiveIDs = DisplayConnection.recoverableDisconnectedIDs(
+            registered: registered, isConnected: backend.isConnected
+        )
+        return (online.filter { !inactiveIDs.contains($0.id) }, registered, inactiveIDs)
     }
 
     func identify() {
@@ -121,11 +180,25 @@ final class DisplayModel: ObservableObject {
             shortcuts.unregister()
         }
         shortcutsEnabled = enabled
-        UserDefaults.standard.set(enabled, forKey: "globalDimmingShortcuts")
+        defaults.set(enabled, forKey: "globalDimmingShortcuts")
+    }
+
+    func setReconnectShortcutEnabled(_ enabled: Bool) {
+        if enabled {
+            guard reconnectShortcut.register() else {
+                error = "⌃⌥⌘R is already in use or unavailable."
+                return
+            }
+        } else {
+            reconnectShortcut.unregister()
+        }
+        reconnectShortcutEnabled = enabled
+        defaults.set(enabled, forKey: "globalReconnectShortcut")
     }
 
     func resetDimming() {
         dimming.removeAll()
+        for index in disconnectedDisplays.indices { disconnectedDisplays[index].dimming = nil }
         updateDimming()
     }
 
@@ -158,10 +231,47 @@ final class DisplayModel: ObservableObject {
         overlays.showNotices(messages)
     }
 
-    func selectMode(_ mode: DisplayMode, for display: Display) {
-        startPreview(targets: [display]) { config in
-            CGConfigureDisplayWithDisplayMode(config, display.id, mode.value, nil)
+    func saveLayout(named name: String) {
+        guard !coordinator.isActive, !changingConnection else { return }
+        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+        guard !name.isEmpty else { return }
+        do {
+            guard !layoutPresets.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
+                throw LayoutPresetError.duplicateName
+            }
+            let preset = try DisplayLayoutPreset(name: name, displays: displaySnapshot().displays)
+            try persistLayouts(layoutPresets + [preset])
+        } catch {
+            self.error = error.localizedDescription
         }
+    }
+
+    func applyLayout(_ preset: DisplayLayoutPreset) {
+        do {
+            startPreview(targets: displays, changes: try preset.changes(for: displays))
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func deleteLayout(_ preset: DisplayLayoutPreset) {
+        do {
+            try persistLayouts(layoutPresets.filter { $0.id != preset.id })
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func persistLayouts(_ updated: [DisplayLayoutPreset]) throws {
+        guard canSavePresets else { throw LayoutPresetError.unreadableStore }
+        let sorted = updated.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        defaults.set(try JSONEncoder().encode(sorted), forKey: "displayLayoutPresets.v1")
+        layoutPresets = sorted
+        error = nil
+    }
+
+    func selectMode(_ mode: DisplayMode, for display: Display) {
+        startPreview(targets: [display], changes: [.mode(display.id, mode)])
     }
 
     func makeMain(_ display: Display) {
@@ -171,7 +281,7 @@ final class DisplayModel: ObservableObject {
 
     func arrange(_ display: Display, beside anchor: Display, position: DisplayPosition) {
         do {
-            let main = CGMainDisplayID()
+            let main = backend.mainDisplayID
             let origins = try DisplayLayout.origins(frames, moving: display.id, beside: anchor.id, position: position, main: main)
             applyOrigins(origins, main: main, targets: [display, anchor])
         } catch {
@@ -179,114 +289,116 @@ final class DisplayModel: ObservableObject {
         }
     }
 
-    func mirror(_ display: Display, source: Display?) {
-        let targets = [display, source].compactMap { $0 }
-        startPreview(targets: targets) { config in
-            CGConfigureDisplayMirrorOfDisplay(config, display.id, source?.id ?? kCGNullDirectDisplay)
+    /// `offset` is in display points, from a drag in the display map.
+    func move(_ display: Display, by offset: CGSize) {
+        guard let frame = frames[display.id] else { return }
+        let main = backend.mainDisplayID
+        let point = CGPoint(x: frame.minX + offset.width, y: frame.minY + offset.height)
+        do {
+            let origins = try DisplayLayout.origins(frames, moving: display.id, to: point, main: main)
+            guard origins != DisplayLayout.rebase(frames, main: main) else { return }
+            applyOrigins(origins, main: main, targets: [display])
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 
+    func mirror(_ display: Display, source: Display?) {
+        let targets = [display, source].compactMap { $0 }
+        startPreview(targets: targets, changes: [.mirror(display.id, of: source?.id)])
+    }
+
+    func applyScreenMode(_ mode: ScreenMode) {
+        let changes = mode.changes(for: displays)
+        guard !changes.isEmpty else { return }
+        startPreview(targets: displays, changes: changes)
+    }
+
     func disconnect(_ display: Display) {
-        let identity = DisplayConnection.Identity(id: display.id)
+        let identity = backend.identity(for: display.id)
         guard let uuid = display.persistentID, identity.uuid == uuid else {
             error = ConnectionError.couldNotLocate.localizedDescription
             refresh()
             return
         }
-        let device = DisconnectedDisplay(originalID: display.id, name: name(for: display), identity: identity)
-        changeConnection(of: device, connected: false)
+        let device = DisconnectedDisplay(
+            originalID: display.id, name: name(for: display), identity: identity, dimming: dimming[display.id]
+        )
+        changeConnection(of: [device], connected: false)
     }
 
     func reconnect(_ display: DisconnectedDisplay) {
-        changeConnection(of: display, connected: true)
+        guard let current = disconnectedDisplays.first(where: { $0.id == display.id }), current.canReconnect else { return }
+        changeConnection(of: [current], connected: true)
     }
 
-    private func changeConnection(of display: DisconnectedDisplay, connected: Bool) {
-        guard preview == nil, !changingConnection else { return }
+    func forgetUnavailableDisplay(_ display: DisconnectedDisplay) {
+        disconnectedDisplays.removeAll { $0.id == display.id && !$0.canReconnect }
+    }
+
+    func reconnectAll() {
+        guard !coordinator.isActive, !changingConnection else { return }
+        refresh()
+        changeConnection(of: disconnectedDisplays.filter(\.canReconnect), connected: true)
+    }
+
+    private func changeConnection(of devices: [DisconnectedDisplay], connected: Bool) {
+        guard !devices.isEmpty, !coordinator.isActive, !changingConnection else { return }
         changingConnection = true
         error = nil
 
         Task {
-            defer {
-                changingConnection = false
-                refresh()
-            }
-
-            do {
-                try DisplayConnection.setConnected(
-                    connected, identity: display.identity, expectedID: connected ? nil : display.originalID
-                )
-                if !connected { disconnectedDisplays.append(display) }
-
-                for attempt in 0...8 {
-                    let candidates = try DisplayConnection.registeredDisplays()
-                    let currentID = display.identity.resolve(in: candidates)
-                    if connected, let currentID, DisplayConnection.isConnected(currentID) {
-                        disconnectedDisplays.removeAll { $0.id == display.id }
-                        selectedID = currentID
-                        return
-                    }
-                    if !connected, !DisplayConnection.isConnected(currentID ?? display.originalID) { return }
-                    if attempt < 8 { try await Task.sleep(for: .milliseconds(250)) }
+            var reconnectedID: CGDirectDisplayID?
+            var failures: [String] = []
+            for device in devices {
+                do {
+                    if let id = try await changeConnection(of: device, connected: connected) { reconnectedID = id }
+                } catch {
+                    failures.append(devices.count == 1 ? error.localizedDescription : "\(device.name) — \(error.localizedDescription)")
                 }
-                throw ConnectionError.stateUnchanged(connected: connected)
-            } catch {
-                self.error = error.localizedDescription
             }
+            changingConnection = false
+            refresh()
+            if let reconnectedID, displays.contains(where: { $0.id == reconnectedID }) { selectedID = reconnectedID }
+            if !failures.isEmpty { error = failures.joined(separator: "\n") }
         }
     }
 
-    func keep() {
-        guard let preview else { return }
-        guard preview.topology.matches(DisplayTopology(DisplaySystem.displays())) else {
-            revert()
-            if error == nil { error = DisplayChangeError.topologyChanged.localizedDescription }
-            return
+    private func changeConnection(of display: DisconnectedDisplay, connected: Bool) async throws -> CGDirectDisplayID? {
+        try backend.setConnected(connected, identity: display.identity, expectedID: connected ? nil : display.originalID)
+        if !connected { disconnectedDisplays.append(display) }
+
+        for attempt in 0...8 {
+            let ids = display.identity.matches(in: try backend.registeredDisplays())
+            if connected, let currentID = ids.first(where: backend.isConnected) { return currentID }
+            if !connected, !backend.isConnected(ids.count == 1 ? ids[0] : display.originalID) { return nil }
+            if attempt < 8 { try await clock.sleep(for: .milliseconds(250)) }
         }
-        do {
-            try DisplaySystem.configure(.permanently, preview.apply)
-            finishPreview()
+        throw ConnectionError.stateUnchanged(connected: connected)
+    }
+
+    func keep() {
+        switch coordinator.keep() {
+        case .noPreview:
+            return
+        case .kept:
+            confirmationDeadline = coordinator.deadline
             refresh()
-        } catch {
-            revert()
-            if self.error == nil { self.error = error.localizedDescription }
+        case .reverted(let outcome, let message):
+            finishRevert(outcome, fallbackMessage: message)
         }
     }
 
     func revert() {
-        guard let preview else { return }
-        finishPreview()
-        let verified = preview.topology.verifiedIDs(in: DisplayTopology(DisplaySystem.displays()))
-        let previous = preview.before.filter { verified.contains($0.id) }
-        let extended = previous.filter { !$0.isMirrored || !verified.contains($0.mirrorSource) }
-        let main = extended.first(where: \.isMain) ?? extended.first
-        let originalFrames = Dictionary(uniqueKeysWithValues: extended.map { ($0.id, $0.bounds) })
-        let origins = main.map { DisplayLayout.rebase(originalFrames, main: $0.id) } ?? [:]
-        guard !previous.isEmpty else { return }
+        guard let outcome = coordinator.revert() else { return }
+        finishRevert(outcome)
+    }
 
-        do {
-            try DisplaySystem.configure(.forAppOnly) { config in
-                for display in previous where CGDisplayMirrorsDisplay(display.id) != kCGNullDirectDisplay {
-                    let result = CGConfigureDisplayMirrorOfDisplay(config, display.id, kCGNullDirectDisplay)
-                    if result != .success { return result }
-                }
-                for display in extended {
-                    guard let mode = display.currentMode else { continue }
-                    let result = CGConfigureDisplayWithDisplayMode(config, display.id, mode.value, nil)
-                    if result != .success { return result }
-                }
-                let arranged = Self.configureOrigins(origins, main: main?.id, config: config)
-                if arranged != .success { return arranged }
-                for display in previous where display.isMirrored && verified.contains(display.mirrorSource) {
-                    let result = CGConfigureDisplayMirrorOfDisplay(config, display.id, display.mirrorSource)
-                    if result != .success { return result }
-                }
-                return .success
-            }
-        } catch {
-            self.error = "The preview could not be restored. Quit Mac Monitor Control to end its temporary configuration."
-        }
-        refresh()
+    /// Publishes the result of a revert. A failed or inexact restore is always surfaced as an error.
+    private func finishRevert(_ outcome: TransactionCoordinator.RevertOutcome, fallbackMessage: String? = nil) {
+        confirmationDeadline = coordinator.deadline
+        if let message = outcome.error ?? (error == nil ? fallbackMessage : nil) { error = message }
+        refresh(reconcile: false)
     }
 
     private var frames: [CGDirectDisplayID: CGRect] {
@@ -294,68 +406,25 @@ final class DisplayModel: ObservableObject {
     }
 
     private func reloadModes() {
-        modes = selectedDisplay.map(DisplaySystem.modes(for:)) ?? []
+        modes = selectedDisplay.map(backend.modes(for:)) ?? []
     }
 
     private func applyOrigins(_ origins: [CGDirectDisplayID: CGPoint], main: CGDirectDisplayID, targets: [Display]) {
         guard !origins.isEmpty else { return }
-        startPreview(targets: targets) { config in
-            Self.configureOrigins(origins, main: main, config: config)
-        }
+        startPreview(targets: targets, changes: DisplayChange.origins(origins, main: main))
     }
 
-    private static func configureOrigins(
-        _ origins: [CGDirectDisplayID: CGPoint], main: CGDirectDisplayID?, config: CGDisplayConfigRef
-    ) -> CGError {
-        for id in origins.keys.sorted() where id != main {
-            guard let origin = origins[id] else { continue }
-            let result = DisplaySystem.origin(origin, display: id, in: config)
-            if result != .success { return result }
-        }
-        if let main, let origin = origins[main] {
-            return DisplaySystem.origin(origin, display: main, in: config)
-        }
-        return .success
-    }
-
-    private func startPreview(targets: [Display], _ changes: @escaping (CGDisplayConfigRef) -> CGError) {
-        guard preview == nil, !changingConnection else { return }
+    private func startPreview(targets: [Display], changes: [DisplayChange]) {
+        guard !coordinator.isActive, !changingConnection else { return }
         error = nil
-        let before = DisplaySystem.displays()
-        let topology = DisplayTopology(before)
-        guard topology.isFullyVerified else {
-            error = DisplayChangeError.unverifiedIdentity.localizedDescription
-            refresh()
+        switch coordinator.start(targets: targets, known: displays, changes: changes) {
+        case .started:
+            confirmationDeadline = coordinator.deadline
+        case .busy:
             return
+        case .rejected(let failure):
+            error = failure.localizedDescription
         }
-        let targetTopology = DisplayTopology(targets)
-        guard topology.matches(DisplayTopology(displays)),
-              targetTopology.verifiedIDs(in: topology) == targetTopology.ids else {
-            error = DisplayChangeError.topologyChanged.localizedDescription
-            refresh()
-            return
-        }
-
-        do {
-            try DisplaySystem.configure(.forAppOnly, changes)
-            preview = Preview(topology: topology, before: before, apply: changes)
-            confirmationDeadline = Date().addingTimeInterval(15)
-            revertTimer = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(15))
-                guard !Task.isCancelled else { return }
-                self?.revert()
-            }
-            refresh()
-        } catch {
-            self.error = error.localizedDescription
-            refresh()
-        }
-    }
-
-    private func finishPreview() {
-        revertTimer?.cancel()
-        revertTimer = nil
-        confirmationDeadline = nil
-        preview = nil
+        refresh()
     }
 }

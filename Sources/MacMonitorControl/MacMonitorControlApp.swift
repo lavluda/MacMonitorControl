@@ -4,11 +4,15 @@ import SwiftUI
 @main
 struct MacMonitorControlApp: App {
     @StateObject private var model = DisplayModel()
+    @StateObject private var speakers = MonitorSpeakers()
 
     var body: some Scene {
         MenuBarExtra("Mac Monitor Control", systemImage: "display") {
-            MonitorMenu(model: model)
-                .onAppear { model.refresh() }
+            MonitorMenu(model: model, speakers: speakers)
+                .onAppear {
+                    model.refresh()
+                    speakers.refresh()
+                }
         }
         .menuBarExtraStyle(.window)
     }
@@ -16,18 +20,16 @@ struct MacMonitorControlApp: App {
 
 private struct MonitorMenu: View {
     @ObservedObject var model: DisplayModel
+    @ObservedObject var speakers: MonitorSpeakers
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var savingLayout = false
+    @State private var layoutName = ""
     @State private var referenceID: CGDirectDisplayID?
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var editingName = false
     @State private var name = ""
     @FocusState private var nameFocused: Bool
 
-    private let accent = Color(nsColor: NSColor(name: nil) { appearance in
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        return dark ? NSColor(srgbRed: 0.37, green: 0.84, blue: 0.76, alpha: 1)
-                    : NSColor(srgbRed: 0.04, green: 0.38, blue: 0.35, alpha: 1)
-    })
     private var isBusy: Bool { model.confirmationDeadline != nil || model.changingConnection }
 
     var body: some View {
@@ -36,17 +38,40 @@ private struct MonitorMenu: View {
             Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     if model.confirmationDeadline != nil { confirmation }
                     if model.changingConnection {
                         ProgressView("Updating display connection…")
                             .controlSize(.small)
                     }
-                    if let error = model.error { errorNotice(error) }
+                    if let error = model.error { errorNotice(error) { model.error = nil } }
+                    if let notice = speakers.notice { errorNotice(notice) { speakers.notice = nil } }
+                    if let notice = speakers.volumeKeysNotice { errorNotice(notice) }
+                    if savingLayout {
+                        HStack {
+                            TextField("Layout name", text: $layoutName).onSubmit(saveLayout)
+                            Button("Cancel") { savingLayout = false }
+                            Button("Save", action: saveLayout)
+                                .buttonStyle(.borderedProminent)
+                                .disabled(layoutName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        .disabled(isBusy)
+                    }
 
                     if !model.extendedDisplays.isEmpty {
                         DisplayMap(displays: model.displays, selectedID: model.selectedID) { id in
                             model.selectedID = id
+                        } move: { display, offset in
+                            model.move(display, by: offset)
+                        }
+                        .disabled(isBusy)
+                    }
+
+                    if model.displays.count > 1 {
+                        HStack {
+                            Text("Screen mode")
+                            Spacer()
+                            screenModeMenu
                         }
                         .disabled(isBusy)
                     }
@@ -71,19 +96,17 @@ private struct MonitorMenu: View {
                         displayDetails(display).disabled(isBusy)
                     }
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 15)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: editingName)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: editingName)
             }
-            .frame(maxHeight: 557)
+            .frame(maxHeight: 560)
             .fixedSize(horizontal: false, vertical: true)
 
             Divider()
             footer
         }
-        .frame(width: 430)
-        .background(.background)
-        .tint(accent)
+        .frame(width: 360)
         .onAppear { launchAtLogin = SMAppService.mainApp.status == .enabled }
         .onChange(of: model.selectedID) {
             editingName = false
@@ -92,107 +115,125 @@ private struct MonitorMenu: View {
     }
 
     private var header: some View {
-        HStack(spacing: 11) {
-            Image(systemName: "display")
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(accent)
-                .frame(width: 36, height: 36)
-                .background(accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 11))
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Mac Monitor Control")
-                    .font(.system(size: 17, weight: .semibold))
-                Text("\(model.displays.count) active")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
+        HStack {
+            Text("Displays")
+                .font(.headline)
             Spacer()
-            Button("Identify", systemImage: "viewfinder", action: model.identify)
-                .buttonStyle(.bordered)
+            Button("Identify", action: model.identify)
                 .controlSize(.small)
                 .disabled(model.extendedDisplays.isEmpty || isBusy)
                 .help("Show each display’s number on its screen")
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 13)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var screenModeMenu: some View {
+        let current = ScreenMode.current(for: model.displays)
+        return Menu(current?.rawValue ?? "Custom") {
+            ForEach(ScreenMode.allCases, id: \.self) { mode in
+                Button {
+                    model.applyScreenMode(mode)
+                } label: {
+                    if current == mode {
+                        Label(mode.rawValue, systemImage: "checkmark")
+                    } else {
+                        Text(mode.rawValue)
+                    }
+                }
+            }
+        }
+        .fixedSize()
+        .accessibilityLabel("Screen mode")
+        .accessibilityValue(current?.rawValue ?? "Custom")
     }
 
     private var connectedDisplays: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 2) {
             sectionTitle("Connected")
+                .padding(.horizontal, 6)
             ForEach(Array(model.displays.enumerated()), id: \.element.id) { index, display in
                 let selected = display.id == model.selectedID
                 Button {
                     model.selectedID = display.id
                 } label: {
-                    HStack(spacing: 10) {
-                        displayNumber(index + 1, selected: selected)
-                        VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        displayIcon(display.isBuiltIn ? "laptopcomputer" : "display", filled: selected)
+                        VStack(alignment: .leading, spacing: 1) {
                             Text(model.name(for: display))
-                                .font(.system(size: 13, weight: .semibold))
                                 .lineLimit(1)
-                            Text(displayDescription(display))
+                            Text("\(index + 1) · \(displayDescription(display))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
-                        Spacer(minLength: 8)
-                        if selected {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(accent)
-                                .accessibilityHidden(true)
-                        }
+                        Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(DisplayRowStyle(selected: selected, accent: accent))
+                .buttonStyle(HoverRowStyle())
+                .accessibilityLabel("Display \(index + 1), \(model.name(for: display))")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .padding(.horizontal, -6)
     }
 
     private var disconnectedDisplays: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 2) {
             sectionTitle("Disconnected from Mac")
+                .padding(.horizontal, 6)
             ForEach(model.disconnectedDisplays) { display in
-                HStack(spacing: 10) {
-                    Image(systemName: "display")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 23)
-                        .accessibilityHidden(true)
-                    Text(display.name)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(2)
+                HStack(spacing: 8) {
+                    displayIcon("display", filled: false)
+                        .opacity(0.6)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(display.name)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                        if !display.canReconnect {
+                            Text("Unavailable")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     Spacer()
-                    Button("Reconnect", systemImage: "arrow.clockwise") { model.reconnect(display) }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .accessibilityLabel("Reconnect \(display.name)")
+                    if display.canReconnect {
+                        Button("Reconnect") { model.reconnect(display) }
+                            .controlSize(.small)
+                            .accessibilityLabel("Reconnect \(display.name)")
+                    } else {
+                        Button("Forget") { model.forgetUnavailableDisplay(display) }
+                            .controlSize(.small)
+                            .accessibilityLabel("Forget \(display.name)")
+                            .help("Remove this unavailable display from the list")
+                    }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
             }
         }
+        .padding(.horizontal, -6)
     }
 
     private func displayDetails(_ display: Display) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                sectionTitle("Display settings")
+                Text(model.name(for: display))
+                    .font(.headline)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if model.canRename(display) {
-                    Button(editingName ? "Cancel" : "Rename", systemImage: editingName ? "xmark" : "pencil") {
+                    Button(editingName ? "Cancel" : "Rename") {
                         name = model.alias(for: display)
                         editingName.toggle()
                         nameFocused = editingName
                     }
-                    .buttonStyle(.borderless)
-                    .controlSize(.small)
+                    .buttonStyle(.link)
+                    .font(.callout)
                 }
             }
 
@@ -216,6 +257,7 @@ private struct MonitorMenu: View {
                 dimmingControl(display)
                 if !model.modes.isEmpty { modeControl(display) }
             }
+            if !display.isBuiltIn { speakerControl(display) }
 
             let canArrange = model.displays.count > 1 && (!display.isMain || display.isMirrored)
             if !display.isBuiltIn || canArrange {
@@ -235,38 +277,44 @@ private struct MonitorMenu: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func displayNumber(_ value: Int, selected: Bool) -> some View {
-        Text(value, format: .number)
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(selected ? accent : Color.secondary)
-            .frame(width: 24, height: 24)
-            .background(selected ? accent.opacity(0.12) : Color.primary.opacity(0.06),
-                        in: RoundedRectangle(cornerRadius: 7))
-            .accessibilityLabel("Display \(value)")
+    // Wi-Fi menu style: a round glyph, filled with the accent colour when selected.
+    private func displayIcon(_ symbol: String, filled: Bool) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12))
+            .foregroundStyle(filled ? Color.white : Color.primary)
+            .frame(width: 26, height: 26)
+            .background(filled ? Color.accentColor : Color.primary.opacity(0.1), in: Circle())
+            .accessibilityHidden(true)
+    }
+
+    private func controlTitle(_ title: String, value: String? = nil) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if let value {
+                Text(value)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     private func dimmingControl(_ display: Display) -> some View {
         let amount = model.dimming[display.id, default: 0]
         let percentage = amount.formatted(.percent.precision(.fractionLength(0)))
 
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
-                Image(systemName: "sun.max")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Text("Software dimming")
-                    .font(.callout.weight(.medium))
-                Spacer()
-                Text(percentage)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
+        return VStack(alignment: .leading, spacing: 4) {
+            controlTitle("Software dimming", value: percentage)
             Slider(value: Binding(
                 get: { model.dimming[display.id, default: 0] },
                 set: { model.setDimming($0, display: display.id) }
             ), in: 0...0.75) {
                 Text("Software dimming")
+            } minimumValueLabel: {
+                Image(systemName: "sun.max").foregroundStyle(.secondary)
+            } maximumValueLabel: {
+                Image(systemName: "moon").foregroundStyle(.secondary)
             }
             .labelsHidden()
             .accessibilityValue(percentage)
@@ -276,14 +324,62 @@ private struct MonitorMenu: View {
         }
     }
 
+    private func speakerControl(_ display: Display) -> some View {
+        let value: String? = if case .supported(let state) = speakers.support[display.id] {
+            state.muted == true ? "Muted" : "\(state.volume * 100 / state.maximum)%"
+        } else { nil }
+
+        return VStack(alignment: .leading, spacing: 4) {
+            controlTitle("Speaker volume", value: value)
+            switch speakers.support[display.id] {
+            case .supported(let state):
+                HStack(spacing: 6) {
+                    if let muted = state.muted {
+                        Button {
+                            speakers.setMuted(!muted, display: display.id)
+                        } label: {
+                            Image(systemName: muted ? "speaker.slash.fill" : "speaker.fill")
+                                .frame(width: 16)
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(muted ? Color.accentColor : Color.secondary)
+                        .help(muted ? "Unmute the monitor’s speakers" : "Mute the monitor’s speakers")
+                        .accessibilityLabel("Mute monitor speakers")
+                        .accessibilityValue(muted ? "On" : "Off")
+                    } else {
+                        Image(systemName: "speaker.fill")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 16)
+                            .accessibilityHidden(true)
+                    }
+                    Slider(value: Binding(
+                        get: { Double(state.volume) },
+                        set: { speakers.setVolume(Int($0.rounded()), display: display.id) }
+                    ), in: 0...Double(state.maximum)) {
+                        Text("Speaker volume")
+                    }
+                    .labelsHidden()
+                    .accessibilityValue("\(state.volume * 100 / state.maximum) percent")
+                    Image(systemName: "speaker.wave.3.fill")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .help("Sets the volume of the monitor’s own speakers over the display cable (DDC/CI).")
+            case .unsupported:
+                Text(speakers.unsupportedReason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            case .probing, nil:
+                ProgressView().controlSize(.mini)
+                    .accessibilityLabel("Checking the monitor’s speaker controls")
+            }
+        }
+    }
+
     private func modeControl(_ display: Display) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "viewfinder.rectangular")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Display mode")
-                    .font(.callout.weight(.medium))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Resolution")
                 if let mode = display.currentMode, mode.isHiDPI {
                     Text("\(mode.pixelDimensions) px")
                         .font(.caption.monospacedDigit())
@@ -351,8 +447,7 @@ private struct MonitorMenu: View {
             : "Display disconnect is unavailable on this version of macOS."
 
         return VStack(alignment: .trailing, spacing: 4) {
-            Button("Disconnect from Mac", systemImage: "minus.circle") { model.disconnect(display) }
-                .buttonStyle(.bordered)
+            Button("Disconnect from Mac") { model.disconnect(display) }
                 .controlSize(.small)
                 .disabled(!isAvailable || !canDisconnect)
                 .help("Remove this screen from the Mac desktop")
@@ -362,21 +457,24 @@ private struct MonitorMenu: View {
         }
     }
 
-    private func errorNotice(_ message: String) -> some View {
-        HStack(spacing: 9) {
+    private func errorNotice(_ message: String, dismiss: (() -> Void)? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(.yellow)
                 .accessibilityHidden(true)
             Text(message)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button("Dismiss", systemImage: "xmark") { model.error = nil }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
+            if let dismiss {
+                Button("Dismiss", systemImage: "xmark", action: dismiss)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+            }
         }
-        .padding(10)
-        .background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+        .padding(8)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var footer: some View {
@@ -386,6 +484,14 @@ private struct MonitorMenu: View {
                 Toggle("Global Dimming Shortcuts", isOn: Binding(
                     get: { model.shortcutsEnabled }, set: model.setShortcutsEnabled
                 ))
+                Toggle("Reconnect Shortcut (⌃⌥⌘R)", isOn: Binding(
+                    get: { model.reconnectShortcutEnabled }, set: model.setReconnectShortcutEnabled
+                ))
+                Toggle("Volume Keys Adjust Monitor Speakers", isOn: Binding(
+                    get: { speakers.volumeKeysEnabled }, set: speakers.setVolumeKeysEnabled
+                ))
+                Button("Reconnect All Displays", action: model.reconnectAll)
+                    .disabled(isBusy || !model.disconnectedDisplays.contains(where: \.canReconnect))
                 Button("Reset Software Dimming", action: model.resetDimming)
                 Divider()
                 Button("Refresh Displays", action: model.refresh)
@@ -397,14 +503,35 @@ private struct MonitorMenu: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+            Menu("Saved Layouts", systemImage: "rectangle.3.group") {
+                Button("Save Current Layout…") {
+                    layoutName = ""
+                    savingLayout = true
+                }
+                .disabled(model.displays.isEmpty)
+                if !model.layoutPresets.isEmpty {
+                    Divider()
+                    ForEach(model.layoutPresets) { preset in
+                        Button(preset.name) { model.applyLayout(preset) }
+                    }
+                    Menu("Delete Layout") {
+                        ForEach(model.layoutPresets) { preset in
+                            Button(preset.name, role: .destructive) { model.deleteLayout(preset) }
+                        }
+                    }
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .disabled(isBusy)
             Spacer()
             Button("Quit") { NSApplication.shared.terminate(nil) }
                 .buttonStyle(.borderless)
                 .keyboardShortcut("q")
         }
         .controlSize(.small)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
     }
 
     private var confirmation: some View {
@@ -427,7 +554,7 @@ private struct MonitorMenu: View {
                 .buttonStyle(.borderedProminent)
         }
         .padding(8)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func displayDescription(_ display: Display) -> String {
@@ -435,13 +562,18 @@ private struct MonitorMenu: View {
             let source = model.displays.first { $0.id == display.mirrorSource }
             return source.map { "Mirroring \(model.name(for: $0))" } ?? "Mirrored display"
         }
-        if display.isMain { return display.isBuiltIn ? "Main · Built-in" : "Main · External" }
-        return display.isBuiltIn ? "Built-in display" : "External display"
+        let kind = display.isBuiltIn ? "Built-in" : "External"
+        return display.isMain ? "\(kind), main" : kind
     }
 
     private func saveName(_ display: Display) {
         model.rename(display, to: name)
         editingName = false
+    }
+
+    private func saveLayout() {
+        model.saveLayout(named: layoutName)
+        if model.error == nil { savingLayout = false }
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
@@ -461,113 +593,77 @@ private struct MonitorMenu: View {
     }
 }
 
-private struct DisplayRowStyle: ButtonStyle {
-    let selected: Bool
-    let accent: Color
-
+private struct HoverRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Row(configuration: configuration, selected: selected, accent: accent)
+        Row(configuration: configuration)
     }
 
     private struct Row: View {
         let configuration: Configuration
-        let selected: Bool
-        let accent: Color
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.isEnabled) private var enabled
         @State private var hovering = false
 
         var body: some View {
             configuration.label
-                .opacity(enabled ? 1 : 0.62)
-                .background {
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(selected ? accent.opacity(configuration.isPressed ? 0.18 : 0.10)
-                                       : Color.primary.opacity(enabled && hovering ? 0.06 : 0))
-                }
+                .opacity(enabled ? 1 : 0.5)
+                .background(Color.primary.opacity(configuration.isPressed ? 0.12 : enabled && hovering ? 0.07 : 0),
+                            in: RoundedRectangle(cornerRadius: 6))
                 .onHover { hovering = $0 }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovering)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
         }
     }
 }
 
+// Arrangement preview in the style of System Settings › Displays.
 private struct DisplayMap: View {
     let displays: [Display]
     let selectedID: CGDirectDisplayID?
     let select: (CGDirectDisplayID) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private let dark = Color(red: 0.08, green: 0.12, blue: 0.16)
-    private let highlight = Color(red: 0.46, green: 0.89, blue: 0.82)
+    let move: (Display, CGSize) -> Void
+    @State private var drag: (id: CGDirectDisplayID, offset: CGSize)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text("Desktop layout")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.white.opacity(0.76))
-
-            GeometryReader { proxy in
-                let frames = Dictionary(uniqueKeysWithValues: displays.filter { !$0.isMirrored }.map { ($0.id, $0.bounds) })
-                let tiles = DisplayLayout.diagram(frames, in: proxy.size)
-                ForEach(Array(displays.enumerated()), id: \.element.id) { index, display in
-                    if let tile = tiles[display.id] {
-                        screenTile(display, number: index + 1, tile: tile)
-                    }
+        GeometryReader { proxy in
+            let frames = Dictionary(uniqueKeysWithValues: displays.filter { !$0.isMirrored }.map { ($0.id, $0.bounds) })
+            let tiles = DisplayLayout.diagram(frames, in: proxy.size)
+            let scale = DisplayLayout.diagramScale(frames, in: proxy.size)
+            ForEach(Array(displays.enumerated()), id: \.element.id) { index, display in
+                if let tile = tiles[display.id] {
+                    screenTile(display, number: index + 1, tile: tile)
+                        .offset(drag?.id == display.id ? drag?.offset ?? .zero : .zero)
+                        .zIndex(drag?.id == display.id ? 1 : 0)
+                        .highPriorityGesture(frames.count > 1 && scale > 0 ? DragGesture(minimumDistance: 4)
+                            .onChanged { drag = (display.id, $0.translation) }
+                            .onEnded { value in
+                                drag = nil
+                                move(display, CGSize(
+                                    width: value.translation.width / scale, height: value.translation.height / scale
+                                ))
+                            } : nil)
                 }
             }
-            .frame(height: 83)
-            .accessibilityHidden(true)
         }
-        .padding(12)
-        .background {
-            Canvas { context, size in
-                var grid = Path()
-                for x in stride(from: 0.0, through: size.width, by: 16) {
-                    grid.move(to: CGPoint(x: x, y: 0))
-                    grid.addLine(to: CGPoint(x: x, y: size.height))
-                }
-                for y in stride(from: 0.0, through: size.height, by: 16) {
-                    grid.move(to: CGPoint(x: 0, y: y))
-                    grid.addLine(to: CGPoint(x: size.width, y: y))
-                }
-                context.stroke(grid, with: .color(.white.opacity(0.055)), lineWidth: 1)
-            }
-            .background(dark)
-        }
-        .clipShape(.rect(cornerRadius: 12))
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selectedID)
+        .frame(height: 84)
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityHidden(true)
     }
 
     private func screenTile(_ display: Display, number: Int, tile: CGRect) -> some View {
         let selected = display.id == selectedID
-        let shape = RoundedRectangle(cornerRadius: 7)
-        let foreground = selected ? highlight : Color.white.opacity(0.81)
+        let shape = RoundedRectangle(cornerRadius: 4)
         return Button {
             select(display.id)
         } label: {
-            HStack(spacing: 5) {
-                if tile.width > 50 && tile.height > 23 {
-                    Image(systemName: display.isBuiltIn ? "laptopcomputer" : "display")
-                        .font(.system(size: 13))
-                }
-                if tile.width > 17 && tile.height > 17 {
-                    Text(number, format: .number)
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                }
-            }
-            .foregroundStyle(foreground)
-            .frame(width: tile.width, height: tile.height)
-            .background(selected ? Color(red: 0.13, green: 0.33, blue: 0.33)
-                                 : Color(red: 0.15, green: 0.20, blue: 0.25), in: shape)
-            .overlay {
-                shape.strokeBorder(selected ? highlight.opacity(0.9) : .white.opacity(0.25),
-                                   lineWidth: selected ? 1.5 : 1)
-            }
-            .contentShape(shape)
+            Text(number, format: .number)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(selected ? Color.white : Color.secondary)
+                .frame(width: tile.width, height: tile.height)
+                .background(selected ? Color.accentColor : Color(nsColor: .controlBackgroundColor), in: shape)
+                .overlay { shape.strokeBorder(selected ? .clear : Color.primary.opacity(0.15)) }
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .help("Select display \(number)")
+        .help("Select display \(number). Drag to rearrange.")
         .position(x: tile.midX, y: tile.midY)
     }
 }

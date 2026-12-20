@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MacMonitorControl — redesigned panel mockup</title>
+<style>
+  /* ---------- Tokens (mirror design-review.md section 2) ---------- */
+  .light {
+    --accent-text:#0A615A; --accent-fill:#0A615A; --accent-wash:rgba(10,97,90,.10);
+    --panel:#F2F2F4; --card:#FFFFFF; --card-stroke:rgba(0,0,0,.08);
+    --label:#1D1D1F; --label2:#6E6E73; --fill-q:rgba(0,0,0,.06);
+    --warn-text:#9A4A00; --warn-wash:rgba(255,149,0,.14); --destructive:#C4161C;
+    --map:#E6ECEE; --map-grid:rgba(10,97,90,.06); --tile:#FFFFFF; --tile-stroke:#6F8087;
+    --tile-sel:#D5EFEB; --tile-sel-stroke:#0A615A; --tile-label:#33424A;
+    --track:rgba(0,0,0,.12); --btn:#FFFFFF; --btn-stroke:rgba(0,0,0,.14); --shadow:0 12px 40px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.18);
+    --menubar:rgba(246,246,246,.9); --menubar-fg:#1D1D1F; --knob:#FFFFFF;
+    color-scheme: light;
+  }
+  .dark {
+    --accent-text:#5ED6C2; --accent-fill:#1B7F74; --accent-wash:rgba(94,214,194,.14);
+    --panel:#252527; --card:#323234; --card-stroke:rgba(255,255,255,.08);
+    --label:#F5F5F7; --label2:#A1A1A6; --fill-q:rgba(255,255,255,.08);
+    --warn-text:#FFB340; --warn-wash:rgba(255,159,10,.16); --destructive:#FF6961;
+    --map:#16202A; --map-grid:rgba(255,255,255,.055); --tile:#26333F; --tile-stroke:#5B6B78;
+    --tile-sel:#21524F; --tile-sel-stroke:#5ED6C2; --tile-label:#D6D8DB;
+    --track:rgba(255,255,255,.14); --btn:rgba(255,255,255,.12); --btn-stroke:rgba(255,255,255,.10); --shadow:0 12px 40px rgba(0,0,0,.5),0 0 0 .5px rgba(255,255,255,.14);
+    --menubar:rgba(30,30,32,.92); --menubar-fg:#F5F5F7; --knob:#E8E8EA;
+    color-scheme: dark;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px 40px 48px; background:#C9CED3; font-family:-apple-system, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing:antialiased; color:#1D1D1F; }
+  h1 { font-size:22px; margin:0 0 4px; font-weight:700; }
+  .lede { font-size:13px; color:#3A3F44; margin:0 0 24px; max-width:1100px; line-height:1.45; }
+  .row { display:flex; gap:40px; align-items:flex-start; flex-wrap:wrap; }
+  .stage { display:flex; flex-direction:column; gap:10px; }
+  .stage-title { font-size:12px; font-weight:600; color:#2E3338; letter-spacing:.2px; }
+  .stage-note { font-size:11px; color:#4A5056; max-width:380px; line-height:1.4; }
+  svg.i { width:1em; height:1em; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  svg.i.f { fill:currentColor; stroke:none; }
+
+  /* ---------- Panel ---------- */
+  .panel { width:380px; background:var(--panel); color:var(--label); border-radius:12px; box-shadow:var(--shadow); overflow:hidden; font-size:13px; }
+  .hdr { height:40px; display:flex; align-items:center; padding:0 12px; gap:8px; }
+  .hdr .t { font-weight:600; font-size:13px; }
+  .hdr .s { font-size:11px; color:var(--label2); }
+  .hdr .sp { flex:1; }
+  .ibtn { width:24px; height:24px; border-radius:6px; display:grid; place-items:center; color:var(--label2); font-size:14px; }
+  .ibtn:hover { background:var(--fill-q); }
+  .body { padding:2px 12px 12px; display:flex; flex-direction:column; gap:12px; }
+  .sec { display:flex; align-items:center; justify-content:space-between; font-size:11px; font-weight:600; color:var(--label2); margin-bottom:-4px; }
+  .linktgl { display:flex; align-items:center; gap:5px; font-weight:500; color:var(--accent-text); font-size:11px; }
+  .sw { width:26px; height:15px; border-radius:8px; background:var(--accent-fill); position:relative; }
+  .sw::after { content:""; position:absolute; right:2px; top:2px; width:11px; height:11px; border-radius:50%; background:#fff; }
+  .sw.off { background:var(--track); } .sw.off::after { right:auto; left:2px; }
+
+  /* chips */
+  .chips { display:flex; gap:6px; overflow:hidden; }
+  .chip { height:28px; padding:0 12px; border-radius:14px; background:var(--card); border:.5px solid var(--card-stroke); display:flex; align-items:center; gap:5px; font-size:12px; font-weight:500; white-space:nowrap; }
+  .chip.on { background:var(--accent-wash); color:var(--accent-text); border-color:transparent; }
+  .chip .dot { width:6px; height:6px; border-radius:50%; background:var(--accent-text); }
+  .chip.add { background:transparent; border:1px dashed var(--tile-stroke); color:var(--label2); }
+  .chip.dis { opacity:.5; }
+
+  /* map */
+  .map { position:relative; height:96px; border-radius:10px; background-color:var(--map);
+         background-image:linear-gradient(var(--map-grid) 1px,transparent 1px),linear-gradient(90deg,var(--map-grid) 1px,transparent 1px); background-size:16px 16px; }
+  .tile { position:absolute; border-radius:6px; background:var(--tile); border:1px solid var(--tile-stroke); display:flex; align-items:center; justify-content:center; gap:5px; color:var(--tile-label); font:600 10px ui-monospace, "SF Mono", monospace; }
+  .tile.sel { background:var(--tile-sel); border:2px solid var(--tile-sel-stroke); color:var(--accent-text); }
+  .tile.ghost { background:transparent; border:1px dashed var(--tile-stroke); color:var(--label2); }
+  .tile .star { position:absolute; top:3px; left:5px; width:12px; height:2px; border-radius:1px; background:currentColor; opacity:.7; }
+  .tile svg { font-size:13px; }
+
+  /* cards */
+  .cards { display:flex; flex-direction:column; gap:8px; }
+  .card { background:var(--card); border:.5px solid var(--card-stroke); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:8px; }
+  .ch { display:flex; align-items:center; gap:10px; }
+  .badge { width:22px; height:22px; border-radius:6px; display:grid; place-items:center; font:600 11px ui-monospace,"SF Mono",monospace; background:var(--fill-q); color:var(--label2); flex:none; }
+  .card.x .badge { background:var(--accent-wash); color:var(--accent-text); }
+  .nm { flex:1; min-width:0; }
+  .nm b { display:block; font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .nm span { display:block; font-size:11px; color:var(--label2); font-variant-numeric:tabular-nums; margin-top:1px; }
+  .pill { height:20px; border-radius:10px; padding:0 8px; background:var(--fill-q); font-size:11px; font-weight:500; display:flex; align-items:center; gap:4px; color:var(--label); white-space:nowrap; }
+  .pill svg { font-size:10px; color:var(--label2); }
+  .chev { width:20px; height:20px; display:grid; place-items:center; color:var(--label2); font-size:11px; border-radius:5px; }
+  .card.x .chev svg { transform:rotate(180deg); }
+
+  .sl { display:flex; align-items:center; gap:8px; height:22px; }
+  .sl .ic { width:16px; display:grid; place-items:center; color:var(--label2); font-size:13px; }
+  .sl .ic.sm { font-size:11px; }
+  .track { flex:1; height:4px; border-radius:2px; background:var(--track); position:relative; }
+  .track .fill { position:absolute; left:0; top:0; bottom:0; border-radius:2px; background:var(--accent-text); }
+  .track .knob { position:absolute; top:50%; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background:var(--knob); box-shadow:0 0 0 .5px rgba(0,0,0,.25),0 1px 3px rgba(0,0,0,.25); }
+  .track .tick { position:absolute; top:-2px; width:1px; height:8px; background:var(--label2); }
+  .track.soft .fill { background:var(--label2); }
+  .val { width:36px; text-align:right; font-size:11px; font-variant-numeric:tabular-nums; color:var(--label2); }
+  .tag { height:16px; width:84px; flex:none; justify-content:center; padding:0 6px; border-radius:4px; font-size:10px; font-weight:500; display:inline-flex; align-items:center; gap:3px; background:var(--accent-wash); color:var(--accent-text); white-space:nowrap; }
+  .sl:not(:has(.tag))::after { content:""; width:84px; flex:none; }
+  .chips { -webkit-mask-image:linear-gradient(90deg,#000 88%,transparent); }
+  .tag.soft { background:var(--fill-q); color:var(--label2); }
+  .lbl { width:68px; font-size:12px; color:var(--label); flex:none; }
+  .kv { display:flex; align-items:center; gap:8px; height:24px; }
+  .pop { height:22px; border-radius:5px; background:var(--btn); border:.5px solid var(--btn-stroke); box-shadow:0 .5px 1px rgba(0,0,0,.08); padding:0 6px 0 8px; display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:12px; flex:1; min-width:0; white-space:nowrap; }
+  .pop .s2 { color:var(--label2); font-size:11px; }
+  .pop svg { font-size:9px; color:var(--label2); }
+  .btn { height:22px; border-radius:5px; background:var(--btn); border:.5px solid var(--btn-stroke); box-shadow:0 .5px 1px rgba(0,0,0,.08); padding:0 9px; display:inline-flex; align-items:center; gap:5px; font-size:12px; white-space:nowrap; color:var(--label); }
+  .btn.pri { background:var(--accent-fill); color:#fff; border-color:transparent; font-weight:500; }
+  .btn.des { color:var(--destructive); }
+  .btn.txt { background:none; border:none; box-shadow:none; padding:0 2px; }
+  .btn kbd { font:500 10px -apple-system; opacity:.7; margin-left:2px; }
+  .hr { height:.5px; background:var(--card-stroke); margin:2px 0; }
+  .foot { display:flex; align-items:center; justify-content:space-between; font-size:11px; color:var(--label2); }
+  .foot .l { display:flex; align-items:center; gap:4px; }
+
+  /* callouts / banner */
+  .warn { background:var(--warn-wash); border-radius:8px; padding:10px; display:flex; gap:8px; font-size:12px; line-height:1.35; }
+  .warn > svg { color:var(--warn-text); font-size:13px; margin-top:1px; }
+  .warn b { color:var(--warn-text); font-weight:600; display:block; }
+  .warn p { margin:2px 0 8px; color:var(--label); }
+  .banner { background:var(--accent-wash); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:8px; }
+  .banner .top { display:flex; gap:10px; align-items:center; }
+  .banner .tx { flex:1; }
+  .banner b { font-size:12px; font-weight:600; display:block; }
+  .banner span { font-size:11px; color:var(--label2); font-variant-numeric:tabular-nums; }
+  .prog { height:3px; border-radius:2px; background:var(--track); position:relative; overflow:hidden; }
+  .prog i { position:absolute; left:0; top:0; bottom:0; width:73%; background:var(--accent-text); }
+
+  .off { display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:10px; border:1px dashed var(--tile-stroke); }
+  .off .ic { color:var(--label2); font-size:16px; }
+
+  /* menu bar + misc components */
+  .mb { height:26px; border-radius:6px; background:var(--menubar); color:var(--menubar-fg); display:flex; align-items:center; gap:14px; padding:0 12px; font-size:13px; box-shadow:0 0 0 .5px rgba(0,0,0,.2); }
+  .mbi { position:relative; display:flex; align-items:center; gap:6px; font-size:12px; }
+  .mbi svg { font-size:16px; }
+  .mbi .cap { font-size:10px; opacity:.65; }
+  .mbi.sel { background:rgba(127,127,127,.28); border-radius:4px; padding:2px 5px; }
+  .hud { width:340px; height:168px; border-radius:14px; background:rgba(28,28,30,.9); color:#F5F5F7; box-shadow:0 20px 60px rgba(0,0,0,.45),0 0 0 .5px rgba(255,255,255,.15); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; text-align:center; }
+  .hud .w { color:#FFB340; font-size:22px; }
+  .hud b { font-size:15px; font-weight:600; }
+  .hud span { font-size:11px; color:#A1A1A6; }
+  .hud .row2 { display:flex; gap:10px; align-items:center; margin-top:4px; }
+  .ring { width:28px; height:28px; position:relative; font:600 12px -apple-system; display:grid; place-items:center; font-variant-numeric:tabular-nums; }
+  .ring svg { position:absolute; inset:0; width:28px; height:28px; transform:rotate(-90deg); }
+  .hud .btn { height:28px; padding:0 14px; font-size:13px; background:rgba(255,255,255,.14); color:#fff; border-color:rgba(255,255,255,.12); }
+  .hud .btn.pri { background:#1B7F74; }
+  .popover { width:300px; border-radius:10px; background:var(--panel); color:var(--label); box-shadow:var(--shadow); padding:14px; font-size:12px; line-height:1.4; position:relative; }
+  .popover h4 { margin:0 0 6px; font-size:13px; }
+  .popover p { margin:0 0 10px; color:var(--label2); }
+  .popover .acts { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+  .popover .acts .btn { height:24px; padding:0 12px; }
+  .radio { display:flex; gap:7px; align-items:flex-start; margin:5px 0; }
+  .radio i { width:14px; height:14px; border-radius:50%; border:1px solid var(--btn-stroke); background:var(--btn); flex:none; margin-top:1px; }
+  .radio i.on { border:4px solid var(--accent-fill); background:#fff; }
+  .cb { display:flex; gap:7px; align-items:center; color:var(--label2); }
+  .cb i { width:14px; height:14px; border-radius:3px; border:1px solid var(--btn-stroke); background:var(--btn); }
+  .probe { display:grid; grid-template-columns:1fr auto; row-gap:6px; font-size:12px; margin:8px 0 4px; }
+  .probe .ok { color:var(--accent-text); display:flex; gap:5px; align-items:center; }
+  .probe .no { color:var(--label2); display:flex; gap:5px; align-items:center; }
+  .legend { font-size:11px; color:#3A3F44; line-height:1.5; max-width:1200px; margin-top:28px; }
+  .legend code { background:rgba(255,255,255,.6); padding:0 4px; border-radius:3px; }
+</style>
+</head>
+<body>
+
+<!-- ---------- SVG icon sprite (stand-ins for SF Symbols; names in titles) ---------- -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="display" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="12.5" rx="1.8"/><path d="M9 20.5h6M12 16.5v4"/></symbol>
+  <symbol id="display2" viewBox="0 0 24 24"><rect x="1.5" y="5" width="12" height="9" rx="1.3"/><rect x="10.5" y="8" width="12" height="9" rx="1.3" fill="var(--menubar,transparent)"/><path d="M14 20.5h5M16.5 17v3.5"/></symbol>
+  <symbol id="laptop" viewBox="0 0 24 24"><rect x="4.5" y="5.5" width="15" height="10" rx="1.3"/><path d="M2 18.5h20"/></symbol>
+  <symbol id="sunmin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="M12 5.5v1M12 17.5v1M5.5 12h1M17.5 12h1M7.4 7.4l.7.7M15.9 15.9l.7.7M7.4 16.6l.7-.7M15.9 8.1l.7-.7"/></symbol>
+  <symbol id="sunmax" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></symbol>
+  <symbol id="contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/></symbol>
+  <symbol id="speaker" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.7 7.7 0 0 1 0 11"/></symbol>
+  <symbol id="cable" viewBox="0 0 24 24"><rect x="7" y="9" width="10" height="9" rx="1.5"/><path d="M9.5 9V5.5M14.5 9V5.5M12 18v3"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke-width="2.4"/></symbol>
+  <symbol id="updown" viewBox="0 0 24 24"><path d="M7 9.5l5-5 5 5M7 14.5l5 5 5-5" stroke-width="2.4"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M5.5 18.5l1.9-1.9M16.6 7.4l1.9-1.9"/><circle cx="12" cy="12" r="6.6"/></symbol>
+  <symbol id="viewfinder" viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-width="2.2"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="2.6"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.1" stroke-width="2"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><path d="M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" fill="currentColor" stroke="none"/><path d="M12 9v5M12 17.2v.1" stroke="#fff" stroke-width="2.2"/></symbol>
+  <symbol id="link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="minusc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/></symbol>
+  <symbol id="reload" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4.5V9h-4.5"/></symbol>
+  <symbol id="okc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="M8 12.3l2.8 2.8L16.3 9.5" stroke="#fff" stroke-width="2.2"/></symbol>
+  <symbol id="xc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+  <symbol id="dispwarn" viewBox="0 0 24 24"><rect x="2.5" y="4" width="15" height="11" rx="1.6"/><path d="M7 20h6M10 15v5"/><path d="M18 11.5l-4 7h8z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="dispminus" viewBox="0 0 24 24"><rect x="2.5" y="4" width="16" height="11.5" rx="1.6"/><path d="M7 20h6M10.5 15.5v4.5"/><circle cx="18.5" cy="16.5" r="4.5" fill="currentColor" stroke="none"/><path d="M16.3 16.5h4.4" stroke="var(--menubar,#fff)" stroke-width="1.6"/></symbol>
+  <symbol id="hand" viewBox="0 0 24 24"><path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V12M11 11V4.5a1.5 1.5 0 0 1 3 0V12M14 11.5V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7 6 6 0 0 1-5-3l-2.5-4.5a1.4 1.4 0 0 1 2.4-1.4L8 14"/></symbol>
+</svg>
+
+<h1>MacMonitorControl — redesigned menu bar panel</h1>
+<p class="lede">Mockup for <b>design-review.md</b>. Panel width 380 pt, 1 CSS px = 1 pt. The glyphs are hand-drawn stand-ins; the real build must use the SF Symbols named in the spec. Left: light mode, normal state (three displays, the LG card expanded, all DDC controls available). Right: dark mode, risky states (a resolution change waiting for confirmation, a display without DDC support, and a display removed from the desktop with its input switched to a PS5).</p>
+
+<div class="row">
+<!-- ===================== LIGHT · normal ===================== -->
+<div class="stage">
+  <div class="stage-title">A · Light — everyday state</div>
+  <div class="panel light">
+    <div class="hdr">
+      <div><div class="t">Displays</div></div>
+      <div class="s">3 displays · Desk</div>
+      <div class="sp"></div>
+      <div class="ibtn" title="Identify (viewfinder)"><svg class="i"><use href="#viewfinder"/></svg></div>
+      <div class="ibtn" title="gearshape menu"><svg class="i"><use href="#gear"/></svg></div>
+    </div>
+    <div class="body">
+      <div class="sec"><span>Desk Setups</span></div>
+      <div class="chips">
+        <div class="chip on"><svg class="i" style="font-size:10px"><use href="#check"/></svg>Desk</div>
+        <div class="chip">Laptop only</div>
+        <div class="chip">Gaming</div>
+        <div class="chip">Night</div>
+        <div class="chip add"><svg class="i" style="font-size:10px"><use href="#plus"/></svg>Save…</div>
+      </div>
+
+      <div class="map">
+        <div class="tile" style="left:58px;top:38px;width:72px;height:46px"><svg class="i"><use href="#laptop"/></svg>3</div>
+        <div class="tile sel" style="left:132px;top:14px;width:112px;height:64px"><span class="star"></span><svg class="i"><use href="#display"/></svg>1</div>
+        <div class="tile" style="left:246px;top:8px;width:44px;height:78px"><svg class="i"><use href="#display"/></svg>2</div>
+      </div>
+
+      <div class="sec"><span>Displays</span><span class="linktgl"><svg class="i" style="font-size:11px"><use href="#link"/></svg>Link brightness <span class="sw off"></span></span></div>
+      <div class="cards">
+        <!-- expanded -->
+        <div class="card x">
+          <div class="ch">
+            <div class="badge">1</div>
+            <div class="nm"><b>LG UltraFine 27</b><span>2560 × 1440 · 60 Hz · Main</span></div>
+            <div class="pill"><svg class="i"><use href="#cable"/></svg>USB‑C</div>
+            <div class="chev"><svg class="i"><use href="#chev"/></svg></div>
+          </div>
+          <div class="sl">
+            <div class="ic"><svg class="i"><use href="#sunmax"/></svg></div>
+            <div class="track"><div class="fill" style="width:72%"></div><div class="tick" style="left:20%"></div><div class="knob" style="left:72%"></div></div>
+            <div class="val">72 %</div>
+            <span class="tag">Hardware</span>
+          </div>
+          <div class="sl">
+            <div class="ic"><svg class="i"><use href="#contrast"/></svg></div>
+            <div class="track"><div class="fill" style="width:70%"></div><div class="knob" style="left:70%"></div></div>
+            <div class="val">70 %</div>
+          </div>
+          <div class="sl">
+            <div class="ic"><svg class="i"><use href="#speaker"/></svg></div>
+            <div class="track"><div class="fill" style="width:35%"></div><div class="knob" style="left:35%"></div></div>
+            <div class="val">35 %</div>
+          </div>
+          <div class="hr"></div>
+          <div class="kv"><div class="lbl">Input</div><div class="pop"><span>USB‑C <span class="s2">· This Mac</span></span><svg class="i"><use href="#updown"/></svg></div></div>
+          <div class="kv"><div class="lbl">Resolution</div>
+            <div class="pop"><span>2560 × 1440 <span class="s2">Default</span></span><svg class="i"><use href="#updown"/></svg></div>
+            <div class="pop" style="flex:0 0 78px"><span>60 Hz</span><svg class="i"><use href="#updown"/></svg></div>
+          </div>
+          <div class="kv"><div class="lbl">Arrange</div>
+            <div class="btn" style="opacity:.45" title="Already the main display">Make Main</div>
+            <div class="btn">Mirror<svg class="i" style="font-size:8px"><use href="#chev"/></svg></div>
+            <div class="btn">Position<svg class="i" style="font-size:8px"><use href="#chev"/></svg></div>
+          </div>
+          <div class="hr"></div>
+          <div class="foot">
+            <span class="l"><svg class="i"><use href="#info"/></svg>Hardware controls via DDC/CI</span>
+            <span class="btn txt des"><svg class="i"><use href="#minusc"/></svg>Disconnect…</span>
+          </div>
+        </div>
+        <!-- collapsed external -->
+        <div class="card">
+          <div class="ch">
+            <div class="badge">2</div>
+            <div class="nm"><b>Dell U2723QE</b><span>1440 × 2560 · 60 Hz · Portrait</span></div>
+            <div class="pill"><svg class="i"><use href="#cable"/></svg>DP</div>
+            <div class="chev"><svg class="i"><use href="#chev"/></svg></div>
+          </div>
+          <div class="sl">
+            <div class="ic"><svg class="i"><use href="#sunmax"/></svg></div>
+            <div class="track"><div class="fill" style="width:12%"></div><div class="tick" style="left:20%"></div><div class="knob" style="left:12%"></div></div>
+            <div class="val">12 %</div>
+            <span class="tag">HW + dimming</span>
+          </div>
+        </div>
+        <!-- collapsed built-in -->
+        <div class="card">
+          <div class="ch">
+            <div class="badge">3</div>
+            <div class="nm"><b>Built-in Retina Display</b><span>1728 × 1117 · 120 Hz</span></div>
+            <div class="chev"><svg class="i"><use href="#chev"/></svg></div>
+          </div>
+          <div class="sl">
+            <div class="ic"><svg class="i"><use href="#sunmax"/></svg></div>
+            <div class="track"><div class="fill" style="width:58%"></div><div class="knob" style="left:58%"></div></div>
+            <div class="val">58 %</div>
+            <span class="tag">Native</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="stage-note">The tick at 20 % on each hardware slider is the point where the monitor's backlight reaches its minimum. Moving below it adds software dimming, which the tag reports as "HW + dimming". Selecting a map tile expands the matching card, and only one card is expanded at a time.</div>
+</div>
+
+<!-- ===================== DARK · risky states ===================== -->
+<div class="stage">
+  <div class="stage-title">B · Dark — pending change, no DDC, display off the desktop</div>
+  <div class="panel dark">
+    <div class="hdr">
+      <div><div class="t">Displays</div></div>
+      <div class="s">2 displays · 1 off the desktop</div>
+      <div class="sp"></div>
+      <div class="ibtn"><svg class="i"><use href="#viewfinder"/></svg></div>
+      <div class="ibtn"><svg class="i"><use href="#gear"/></svg></div>
+    </div>
+    <div class="body">
+      <div class="banner">
+        <div class="tx"><b>Keep new resolution?</b><span>Dell P2419H · 1920 × 1080 · 75 Hz</span></div>
+        <div class="top">
+          <div class="prog" style="flex:1"><i></i></div>
+          <span style="white-space:nowrap">Reverts in 11 s</span>
+          <div class="btn">Revert</div>
+          <div class="btn pri">Keep</div>
+        </div>
+      </div>
+
+      <div class="sec"><span>Desk Setups</span></div>
+      <div class="chips">
+        <div class="chip">Desk<span class="dot" title="Changed since applied"></span></div>
+        <div class="chip dis">Laptop only</div>
+        <div class="chip on"><svg class="i" style="font-size:10px"><use href="#check"/></svg>Gaming</div>
+        <div class="chip add"><svg class="i" style="font-size:10px"><use href="#plus"/></svg>Save…</div>
+      </div>
+
+      <div class="map">
+        <div class="tile" style="left:70px;top:38px;width:76px;height:46px"><svg class="i"><use href="#laptop"/></svg>1</div>
+        <div class="tile sel" style="left:148px;top:16px;width:104px;height:62px"><svg class="i"><use href="#display"/></svg>2</div>
+        <div class="tile ghost" style="left:262px;top:16px;width:62px;height:62px"><svg class="i"><use href="#display"/></svg></div>
+      </div>
+
+      <div class="sec"><span>Displays</span><span class="linktgl"><svg class="i" style="font-size:11px"><use href="#link"/></svg>Link brightness <span class="sw"></span></span></div>
+      <div class="cards">
+        <div class="card">
+          <div class="ch">
+            <div class="badge">1</div>
+            <div class="nm"><b>Built-in Retina Display</b><span>1728 × 1117 · 120 Hz · Main</span></div>
+            <div class="chev"><svg class="i"><use href="#chev"/></svg></div>
+          </div>
+          <div class="sl">
+            <div class="ic"><svg class="i"><use href="#sunmax"/></svg></div>
+            <div class="track"><div class="fill" style="width:64%"></div><div class="knob" style="left:64%"></div></div>
+            <div class="val">64 %</div>
+            <span class="tag"><svg class="i" style="font-size:9px"><use href="#link"/></svg>Native</span>
+          </div>
+        </div>
+        <div class="card x">
+          <div class="ch">
+            <div class="badge">2</div>
+            <div class="nm"><b>Dell P2419H</b><span>1920 × 1080 · 75 Hz · via CalDigit TS4</span></div>
+            <div class="chev"><svg class="i"><use href="#chev"/></svg></div>
+          </div>
+          <div class="sl">
+            <div class="ic"><svg class="i"><use href="#sunmax"/></svg></div>
+            <div class="track soft"><div class="fill" style="width:64%"></div><div class="knob" style="left:64%"></div></div>
+            <div class="val">64 %</div>
+            <span class="tag soft"><svg class="i" style="font-size:9px"><use href="#info"/></svg>Dimming</span>
+          </div>
+          <div class="warn">
+            <svg class="i"><use href="#warn"/></svg>
+            <div><b>Hardware controls aren't available</b>
+              <p>The CalDigit TS4 dock doesn't pass DDC/CI, so brightness uses software dimming. Contrast, volume and input switching are hidden.</p>
+              <span class="btn">Test Again</span> <span class="btn txt" style="color:var(--accent-text)">Learn More</span></div>
+          </div>
+          <div class="kv"><div class="lbl">Resolution</div>
+            <div class="pop"><span>1920 × 1080</span><svg class="i"><use href="#updown"/></svg></div>
+            <div class="pop" style="flex:0 0 78px"><span>75 Hz</span><svg class="i"><use href="#updown"/></svg></div>
+          </div>
+          <div class="hr"></div>
+          <div class="foot">
+            <span class="l" style="color:var(--label2)">Changes are locked until you keep or revert</span>
+            <span class="btn txt des" style="opacity:.45"><svg class="i"><use href="#minusc"/></svg>Disconnect…</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec"><span>Off the Desktop</span></div>
+      <div class="off" style="flex-wrap:wrap">
+        <div class="ic"><svg class="i"><use href="#display"/></svg></div>
+        <div class="nm"><b>Samsung Odyssey G7</b><span>On HDMI 1 · PS5 · since 9:41 PM</span></div>
+        <div style="display:flex;gap:8px;width:100%;justify-content:flex-end">
+          <div class="btn">Switch Back to USB‑C</div>
+          <div class="btn pri"><svg class="i" style="font-size:11px"><use href="#reload"/></svg>Reconnect</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="stage-note">The Keep button fill uses #1B7F74 in dark mode, so its white label reaches 4.84:1. The current build fills it with #5ED6C2 and reaches 1.77:1. When DDC is unsupported, the card hides contrast, volume and input instead of showing disabled controls. The "Desk" chip has a dot because the current state no longer matches that setup. "Laptop only" is dimmed because it needs a display that isn't connected.</div>
+</div>
+</div>
+
+<!-- ===================== Components ===================== -->
+<div class="row" style="margin-top:40px">
+  <div class="stage">
+    <div class="stage-title">C · Menu bar icon states (template, 16 pt)</div>
+    <div class="mb light">
+      <span class="mbi"><svg class="i"><use href="#display"/></svg><span class="cap">display</span></span>
+      <span class="mbi"><svg class="i"><use href="#display2"/></svg><span class="cap">display.2</span></span>
+      <span class="mbi"><svg class="i"><use href="#dispwarn"/></svg><span class="cap">pending / error</span></span>
+      <span class="mbi"><svg class="i"><use href="#dispminus"/></svg><span class="cap">display.badge.minus (custom)</span></span>
+    </div>
+    <div class="mb dark">
+      <span class="mbi"><svg class="i"><use href="#display"/></svg><span class="cap">display</span></span>
+      <span class="mbi"><svg class="i"><use href="#display2"/></svg><span class="cap">display.2</span></span>
+      <span class="mbi sel"><svg class="i"><use href="#dispwarn"/></svg><span class="cap">display.trianglebadge.exclamationmark</span></span>
+      <span class="mbi"><svg class="i"><use href="#dispminus"/></svg><span class="cap">disconnected</span></span>
+    </div>
+    <div class="stage-note">If more than one state applies, the icon shows the highest-priority one: pending, then disconnected, then error, then the display count.</div>
+
+    <div class="stage-title" style="margin-top:18px">D · On-screen keep/revert HUD (shown on every active display)</div>
+    <div class="hud">
+      <svg class="i w"><use href="#dispwarn"/></svg>
+      <b>Keep these display settings?</b>
+      <span>Dell P2419H · 1920 × 1080 · 75 Hz</span>
+      <div class="row2">
+        <div class="ring"><svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="12" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="2.5"/><circle cx="14" cy="14" r="12" fill="none" stroke="#5ED6C2" stroke-width="2.5" stroke-dasharray="75.4" stroke-dashoffset="20.1" stroke-linecap="round"/></svg>11</div>
+        <div class="btn">Revert <kbd>esc</kbd></div>
+        <div class="btn pri">Keep <kbd>↩</kbd></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="stage-title">E · Disconnect confirmation (light)</div>
+    <div class="popover light">
+      <h4>Disconnect LG UltraFine 27 from this Mac?</h4>
+      <p>The screen turns off for this Mac and its windows move to Built-in Retina Display. The cable stays connected. Reconnect from this menu or with ⌃⌥⌘R.</p>
+      <div class="cb"><i></i>Don't ask again</div>
+      <div class="acts"><span class="btn">Cancel</span><span class="btn des">Disconnect</span></div>
+    </div>
+
+    <div class="stage-title" style="margin-top:18px">F · Input switch confirmation (dark)</div>
+    <div class="popover dark">
+      <h4>Switch Samsung Odyssey G7 to HDMI 1 · PS5?</h4>
+      <p>This Mac will lose this screen until you switch back.</p>
+      <div class="radio"><i class="on"></i><span>Also remove it from the Mac desktop<br><span style="color:var(--label2)">Windows move to Built-in Retina Display</span></span></div>
+      <div class="radio"><i></i><span>Keep it on the desktop</span></div>
+      <div class="acts"><span class="btn">Cancel</span><span class="btn pri">Switch Input</span></div>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="stage-title">G · First run, step 2 (light)</div>
+    <div class="popover light" style="width:356px">
+      <h4>Checking hardware controls…</h4>
+      <p style="margin-bottom:4px">This checks which settings each monitor accepts from the Mac. It doesn't change any of them.</p>
+      <div style="font-weight:600;margin-top:8px">LG UltraFine 27</div>
+      <div class="probe">
+        <span class="ok"><svg class="i"><use href="#okc"/></svg>Brightness</span><span class="ok"><svg class="i"><use href="#okc"/></svg>Contrast</span>
+        <span class="ok"><svg class="i"><use href="#okc"/></svg>Volume</span><span class="ok"><svg class="i"><use href="#okc"/></svg>Input</span>
+      </div>
+      <div style="font-weight:600;margin-top:6px">Dell P2419H</div>
+      <div class="probe">
+        <span class="no"><svg class="i"><use href="#xc"/></svg>No DDC/CI response · via dock</span><span class="no">Dimming</span>
+      </div>
+      <div class="acts"><span class="btn txt" style="color:var(--label2)">Skip</span><span class="btn pri">Next</span></div>
+    </div>
+
+    <div class="stage-title" style="margin-top:18px">H · Permission asked in context (dark)</div>
+    <div class="popover dark" style="width:356px">
+      <div style="display:flex;gap:8px;align-items:flex-start">
+        <svg class="i" style="font-size:16px;color:var(--label2);margin-top:1px"><use href="#hand"/></svg>
+        <div><b>Brightness keys for external displays</b>
+          <p style="margin:2px 0 8px">Mac Monitor Control needs Accessibility permission to read the brightness keys. Everything else works without it.</p>
+          <span class="btn">Open System Settings</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<p class="legend">Tokens: AccentText <code>#0A615A / #5ED6C2</code> · AccentFill <code>#0A615A / #1B7F74</code> · Warning <code>#9A4A00 / #FFB340</code> · Destructive <code>#C4161C / #FF6961</code> · Map <code>#E6ECEE / #16202A</code>. Spacing: panel padding 12, section gap 12, card gap 8, card padding 10×12. Radii: card 10, chip 14, map 10, tile 6, HUD 14. Full values and SwiftUI mapping are in design-review.md.</p>
+</body>
+</html>

@@ -52,6 +52,14 @@ final class DisplayLayoutTests: XCTestCase {
         XCTAssertThrowsError(try DisplayLayout.origins(frames, moving: 30, beside: 10, position: .right, main: 10))
     }
 
+    func testDraggedDisplaySnapsToNearestFreeEdge() throws {
+        let above = try DisplayLayout.origins(frames, moving: 30, to: CGPoint(x: 100, y: -850), main: 10)
+        XCTAssertEqual(above[30], CGPoint(x: 100, y: -900))
+        // Dropped on top of display 10, it lands on the closest edge that does not overlap.
+        let dropped = try DisplayLayout.origins(frames, moving: 30, to: CGPoint(x: 200, y: 900), main: 10)
+        XCTAssertEqual(dropped[30], CGPoint(x: 200, y: 1000))
+    }
+
     func testRejectsMovingBridgeScreen() {
         XCTAssertThrowsError(try DisplayLayout.origins(frames, moving: 20, beside: 10, position: .left, main: 10))
     }
@@ -80,6 +88,29 @@ final class DisplayConnectionTests: XCTestCase {
         XCTAssertEqual(saved.resolve(in: [3: changed]), 3)
         XCTAssertNil(saved.resolve(in: [3: changed, 4: changed]))
         XCTAssertNil(noSerial.resolve(in: [3: noSerial]))
+    }
+
+    func testRecoveryListsEachInactiveExternalMonitorOnce() {
+        let laptop = DisplayConnection.Identity(uuid: "laptop", vendor: 10, model: 20, serial: 1, isBuiltIn: true)
+        let monitor = DisplayConnection.Identity(uuid: nil, vendor: 10, model: 20, serial: 2)
+        let ghost = DisplayConnection.Identity(uuid: nil, vendor: 0, model: 0, serial: 0)
+        let registered: [CGDirectDisplayID: DisplayConnection.Identity] = [1: laptop, 4: monitor, 8: ghost]
+
+        XCTAssertEqual(DisplayConnection.recoverableDisconnectedIDs(
+            registered: registered, isConnected: { _ in false }
+        ), [4])
+        XCTAssertTrue(DisplayConnection.recoverableDisconnectedIDs(
+            registered: registered, isConnected: { $0 == 4 }
+        ).isEmpty)
+        // A stale duplicate registration of the same monitor yields one entry, and none once either ID is live.
+        let duplicated = registered.merging([5: monitor]) { original, _ in original }
+        XCTAssertEqual(DisplayConnection.recoverableDisconnectedIDs(
+            registered: duplicated, isConnected: { _ in false }
+        ), [4])
+        XCTAssertTrue(DisplayConnection.recoverableDisconnectedIDs(
+            registered: duplicated, isConnected: { $0 == 5 }
+        ).isEmpty)
+        XCTAssertEqual(monitor.matches(in: duplicated), [4, 5])
     }
 
     func testWindowServerListContainsOnlineDisplays() throws {
@@ -117,5 +148,6 @@ final class DisplayTopologyTests: XCTestCase {
         XCTAssertFalse(before.matches(before))
         XCTAssertFalse(ambiguous.matches(ambiguous))
         XCTAssertEqual(before.verifiedIDs(in: ambiguous), [1])
+        XCTAssertEqual(before.reidentifiedIDs(in: ambiguous), [1: 1])
     }
 }
