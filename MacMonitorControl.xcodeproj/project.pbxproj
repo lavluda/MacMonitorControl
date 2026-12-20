@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		F1B2C3D40101010101010102 /* DisplayPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B2C3D40101010101010101 /* DisplayPreview.swift */; };
+		F1B2C3D40101010101010302 /* DisplayColorProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B2C3D40101010101010301 /* DisplayColorProfiles.swift */; };
 		F1B2C3D40101010101010202 /* DisplayGroups.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B2C3D40101010101010201 /* DisplayGroups.swift */; };
 		A1D0C0DE00000000000000B3 /* MonitorSpeakersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D0C0DE00000000000000A3 /* MonitorSpeakersTests.swift */; };
 		A1D0C0DE00000000000000B2 /* MonitorControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D0C0DE00000000000000A2 /* MonitorControls.swift */; };
@@ -42,6 +43,7 @@
 /* Begin PBXFileReference section */
 		F1B2C3D40101010101010103 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F1B2C3D40101010101010101 /* DisplayPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayPreview.swift; sourceTree = "<group>"; };
+		F1B2C3D40101010101010301 /* DisplayColorProfiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayColorProfiles.swift; sourceTree = "<group>"; };
 		F1B2C3D40101010101010201 /* DisplayGroups.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayGroups.swift; sourceTree = "<group>"; };
 		A1D0C0DE00000000000000A3 /* MonitorSpeakersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorSpeakersTests.swift; sourceTree = "<group>"; };
 		A1D0C0DE00000000000000A2 /* MonitorControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorControls.swift; sourceTree = "<group>"; };
@@ -75,6 +77,7 @@
 				B0A70D1CA9385C5CCAA6E793 /* CoreGraphicsBackend.swift */,
 				D2E38529C66C4EE191E52EE2 /* DisplayLayoutPreset.swift */,
 				F1B2C3D40101010101010101 /* DisplayPreview.swift */,
+				F1B2C3D40101010101010301 /* DisplayColorProfiles.swift */,
 				F1B2C3D40101010101010201 /* DisplayGroups.swift */,
 				F1B2C3D40101010101010103 /* Info.plist */,
 				A1D0C0DE00000000000000A2 /* MonitorControls.swift */,
@@ -216,6 +219,7 @@
 				A9385C5CCAA6E793686B0A99 /* CoreGraphicsBackend.swift in Sources */,
 				B8DC764C31254CC089125CB0 /* DisplayLayoutPreset.swift in Sources */,
 				F1B2C3D40101010101010102 /* DisplayPreview.swift in Sources */,
+				F1B2C3D40101010101010302 /* DisplayColorProfiles.swift in Sources */,
 				F1B2C3D40101010101010202 /* DisplayGroups.swift in Sources */,
 				A1D0C0DE00000000000000B2 /* MonitorControls.swift in Sources */,
 				A1D0C0DE00000000000000B1 /* MonitorDDC.swift in Sources */,

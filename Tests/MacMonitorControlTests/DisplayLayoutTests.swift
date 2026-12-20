@@ -3,6 +3,24 @@ import XCTest
 @testable import MacMonitorControl
 
 final class DisplayLayoutTests: XCTestCase {
+    @MainActor
+    func testColorProfileFavoritesFollowDisplayIdentityAcrossRelaunch() throws {
+        let suite = "MacMonitorControl-color-test-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let original = SimulatedTopologyBackend.display(id: 100, uuid: "screen-a")
+        let reassigned = SimulatedTopologyBackend.display(id: 200, uuid: "screen-a")
+        let other = SimulatedTopologyBackend.display(id: 100, uuid: "screen-b")
+        let profile = DisplayColorProfile(url: URL(fileURLWithPath: "/tmp/example.icc"), name: "Example")
+        DisplayColorProfiles(defaults: defaults).toggleFavorite(profile, for: original)
+
+        let relaunched = DisplayColorProfiles(defaults: defaults)
+        XCTAssertTrue(relaunched.isFavorite(profile, for: reassigned))
+        XCTAssertFalse(relaunched.isFavorite(profile, for: other))
+        relaunched.toggleFavorite(profile, for: reassigned)
+        XCTAssertFalse(DisplayColorProfiles(defaults: defaults).isFavorite(profile, for: original))
+    }
+
     func testPictureInPictureCropKeepsContentCenteredAfterQuarterTurns() {
         let source = CGSize(width: 400, height: 200)
         let available = CGSize(width: 600, height: 600)

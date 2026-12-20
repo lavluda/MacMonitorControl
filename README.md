@@ -50,6 +50,11 @@ See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shar
 - Enable **Volume Keys Adjust Monitor Speakers** to control a compatible monitor while it plays audio. This requires Accessibility permission. The app yields the keys while MonitorControl is running.
 - Set **Keep Mac Awake** for a chosen external display to prevent idle system sleep while the display is connected. Enable **Launch at Login** to make the app available when you sign in.
 
+### Color profiles
+
+- Choose **Load Profiles** for an independent display, then select an installed ICC display profile from **Color profile**. Use **Factory Default** to remove a custom profile and return to the display’s default.
+- Choose **Favorite Current Profile** to keep a profile near the top of the menu for that display.
+
 ### Display groups
 
 - In **Settings → Display Groups**, create a named group, choose its members, then select it to show the linked controls in the panel. Group membership follows displays across reconnects. A disconnected display rejoins the controls when it returns.
@@ -89,7 +94,7 @@ Display identifiers, aliases, and app preferences stay local. Picture-in-picture
 | --- | --- | --- |
 | 1 · Display preview | Display and window picture-in-picture, edge cropping, and quarter-turn rotation are implemented. | Screen Recording permission, closing the preview, display removal, and avoiding a recursive preview. |
 | 2 · Multi-display workflows | Named display groups, linked brightness and dimming, and shortcuts for the selected group are implemented. | Continue testing mixed DDC support, identical displays, wake, and hot-plug. |
-| 3 · Color and automation | Color profile selection and favorites, reversible image adjustments, Shortcuts actions, and local scripting. | Profile switching and recovery, permission prompts, and clear errors for unsupported settings. |
+| 3 · Color and automation | Color profile selection and favorites are implemented. Next are reversible image adjustments, Shortcuts actions, and local scripting. | Profile switching and recovery across displays, permission prompts, and clear errors for unsupported settings. |
 | 4 · Advanced modes | Prototype flexible HiDPI, configurable virtual displays, HDR/XDR controls, and display overrides. | Check API availability per macOS version, safe rollback, and hardware support before shipping. Review any new undocumented API dependency first. |
 
 Hardware validation continues across reconnect, input switching, USB-C and dock paths. See the [BetterDisplay free and Pro comparison](https://betterdisplay.pro/guide/licensing/free-and-pro-features/) for the feature reference.

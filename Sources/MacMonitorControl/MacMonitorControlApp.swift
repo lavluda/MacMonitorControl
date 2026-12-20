@@ -7,6 +7,7 @@ struct MacMonitorControlApp: App {
     @StateObject private var monitorControls: MonitorControls
     @StateObject private var displayGroups: DisplayGroups
     @StateObject private var displayPreview = DisplayPreview()
+    @StateObject private var colorProfiles = DisplayColorProfiles()
 
     init() {
         let model = DisplayModel()
@@ -20,7 +21,7 @@ struct MacMonitorControlApp: App {
         MenuBarExtra("Mac Monitor Control", systemImage: "display") {
             MonitorMenu(
                 model: model, monitorControls: monitorControls, displayPreview: displayPreview,
-                displayGroups: displayGroups
+                displayGroups: displayGroups, colorProfiles: colorProfiles
             )
                 .onAppear {
                     model.refresh()
@@ -36,6 +37,7 @@ private struct MonitorMenu: View {
     @ObservedObject var monitorControls: MonitorControls
     @ObservedObject var displayPreview: DisplayPreview
     @ObservedObject var displayGroups: DisplayGroups
+    @ObservedObject var colorProfiles: DisplayColorProfiles
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var savingLayout = false
     @State private var layoutName = ""
@@ -77,6 +79,7 @@ private struct MonitorMenu: View {
                     if let error = model.error { errorNotice(error) { model.error = nil } }
                     if let error = displayPreview.error { errorNotice(error) { displayPreview.error = nil } }
                     if let error = displayGroups.error { errorNotice(error) { displayGroups.error = nil } }
+                    if let error = colorProfiles.error { errorNotice(error) { colorProfiles.error = nil } }
                     if let notice = monitorControls.notice { errorNotice(notice) { monitorControls.notice = nil } }
                     if let notice = monitorControls.volumeKeysNotice { errorNotice(notice) }
                     if savingLayout {
@@ -299,6 +302,7 @@ private struct MonitorMenu: View {
             } else {
                 dimmingControl(display)
                 if !model.modes.isEmpty { modeControl(display) }
+                if model.canRename(display) { colorProfileControl(display) }
             }
             if !display.isBuiltIn {
                 speakerControl(display)
@@ -314,6 +318,49 @@ private struct MonitorMenu: View {
                     Spacer(minLength: 0)
                     if !display.isBuiltIn { disconnectControl(display) }
                 }
+            }
+        }
+    }
+
+    private func colorProfileControl(_ display: Display) -> some View {
+        HStack {
+            Text("Color profile")
+            Spacer()
+            if colorProfiles.isLoading {
+                ProgressView().controlSize(.small).accessibilityLabel("Loading color profiles")
+            } else if colorProfiles.displayID == display.id {
+                let active = colorProfiles.profiles.first { $0.url == colorProfiles.current }
+                let favorites = colorProfiles.profiles.filter { colorProfiles.isFavorite($0, for: display) }
+                Menu(active?.name ?? "Factory Default") {
+                    Button("Factory Default") { Task { await colorProfiles.apply(nil, to: display) } }
+                    if !favorites.isEmpty {
+                        Section("Favorites") {
+                            ForEach(favorites) { profile in
+                                Button(profile.name) { Task { await colorProfiles.apply(profile, to: display) } }
+                            }
+                        }
+                    }
+                    Menu("All Profiles") {
+                        ForEach(colorProfiles.profiles) { profile in
+                            Button {
+                                Task { await colorProfiles.apply(profile, to: display) }
+                            } label: {
+                                if profile.id == active?.id { Label(profile.name, systemImage: "checkmark") }
+                                else { Text(profile.name) }
+                            }
+                        }
+                    }
+                    if let active {
+                        Button(colorProfiles.isFavorite(active, for: display) ? "Remove Current Favorite" : "Favorite Current Profile") {
+                            colorProfiles.toggleFavorite(active, for: display)
+                        }
+                    }
+                    Button("Refresh Profiles") { Task { await colorProfiles.load(for: display) } }
+                }
+                .accessibilityLabel("Color profile")
+                .accessibilityValue(active?.name ?? "Factory Default")
+            } else {
+                Button("Load Profiles") { Task { await colorProfiles.load(for: display) } }
             }
         }
     }
