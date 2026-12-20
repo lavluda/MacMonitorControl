@@ -28,9 +28,13 @@ private struct MonitorMenu: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var editingName = false
     @State private var name = ""
+    @State private var pendingInput: (display: CGDirectDisplayID, input: MonitorInput, state: MonitorControls.InputState)?
+    @State private var disconnectAfterInputSwitch = false
     @FocusState private var nameFocused: Bool
 
-    private var isBusy: Bool { model.confirmationDeadline != nil || model.changingConnection }
+    private var isBusy: Bool {
+        model.confirmationDeadline != nil || model.changingConnection || monitorControls.switchingInput
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -43,6 +47,9 @@ private struct MonitorMenu: View {
                     if let progress = model.connectionProgress {
                         ProgressView(progress)
                             .controlSize(.small)
+                    }
+                    if monitorControls.switchingInput {
+                        ProgressView("Switching monitor input…").controlSize(.small)
                     }
                     if let notice = model.connectionNotice {
                         errorNotice(notice, icon: "info.circle") { model.connectionNotice = nil }
@@ -252,7 +259,12 @@ private struct MonitorMenu: View {
                 .transition(.opacity)
             }
 
-            if !display.isBuiltIn { hardwareBrightnessControl(display) }
+            if !display.isBuiltIn {
+                hardwareVideoControl(.brightness, title: "Hardware brightness", display: display)
+                if monitorControls.videoLevels[.contrast]?[display.id] != nil {
+                    hardwareVideoControl(.contrast, title: "Hardware contrast", display: display)
+                }
+            }
             if display.isMirrored {
                 Text("Adjust dimming and display mode on the mirror source.")
                     .font(.callout)
@@ -261,7 +273,10 @@ private struct MonitorMenu: View {
                 dimmingControl(display)
                 if !model.modes.isEmpty { modeControl(display) }
             }
-            if !display.isBuiltIn { speakerControl(display) }
+            if !display.isBuiltIn {
+                speakerControl(display)
+                inputControl(display)
+            }
 
             let canArrange = model.displays.count > 1 && (!display.isMain || display.isMirrored)
             if !display.isBuiltIn || canArrange {
@@ -328,28 +343,28 @@ private struct MonitorMenu: View {
         }
     }
 
-    private func hardwareBrightnessControl(_ display: Display) -> some View {
-        let reading = monitorControls.brightness[display.id]
+    private func hardwareVideoControl(_ code: VCPCode, title: String, display: Display) -> some View {
+        let reading = monitorControls.videoLevels[code]?[display.id]
         let percentage = reading.map {
-            (Double(monitorControls.brightnessValue(for: display.id)) / Double($0.maximum))
+            (Double(monitorControls.videoValue(code, display: display.id)) / Double($0.maximum))
                 .formatted(.percent.precision(.fractionLength(0)))
         }
         return VStack(alignment: .leading, spacing: 4) {
-            controlTitle("Hardware brightness", value: percentage)
+            controlTitle(title, value: percentage)
             if let reading {
                 Slider(value: Binding(
-                    get: { Double(monitorControls.brightnessValue(for: display.id)) },
-                    set: { monitorControls.setBrightness(Int($0.rounded()), display: display.id) }
+                    get: { Double(monitorControls.videoValue(code, display: display.id)) },
+                    set: { monitorControls.setVideoValue(code, to: Int($0.rounded()), display: display.id) }
                 ), in: 0...Double(reading.maximum)) {
-                    Text("Hardware brightness")
+                    Text(title)
                 } minimumValueLabel: {
-                    Image(systemName: "sun.min").foregroundStyle(.secondary)
+                    Image(systemName: code == .brightness ? "sun.min" : "circle").foregroundStyle(.secondary)
                 } maximumValueLabel: {
-                    Image(systemName: "sun.max").foregroundStyle(.secondary)
+                    Image(systemName: code == .brightness ? "sun.max" : "circle.lefthalf.filled").foregroundStyle(.secondary)
                 }
                 .labelsHidden()
                 .accessibilityValue(percentage ?? "")
-                .help("Adjusts the monitor’s brightness over the display cable using DDC/CI.")
+                .help("Adjusts this monitor setting over the display cable using DDC/CI.")
             } else {
                 switch monitorControls.support[display.id] {
                 case .probing, nil:
@@ -443,6 +458,90 @@ private struct MonitorMenu: View {
             .fixedSize()
             .help(display.currentMode.map { "\($0.dimensions) logical · \($0.pixelDimensions) pixels" }
                   ?? "Resolution, scaling and refresh rates reported by macOS")
+        }
+    }
+
+    private func inputControl(_ display: Display) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            switch monitorControls.inputSupport[display.id] {
+            case .supported(let state):
+                let canSwitch = monitorControls.canSwitchInput(display: display.id)
+                HStack {
+                    Text("Monitor input")
+                    Spacer()
+                    Menu(state.current.title) {
+                        ForEach(state.choices, id: \.self) { input in
+                            Button {
+                                pendingInput = (display.id, input, state)
+                                disconnectAfterInputSwitch = false
+                                Task { await monitorControls.refreshCurrentInput(display: display.id, expected: state) }
+                            } label: {
+                                if input == state.current {
+                                    Label(input.title, systemImage: "checkmark")
+                                } else {
+                                    Text(input.title)
+                                }
+                            }
+                        }
+                    }
+                    .fixedSize()
+                    .accessibilityLabel("Monitor input")
+                    .accessibilityValue(state.current.title)
+                    .disabled(!canSwitch)
+                }
+                if !canSwitch {
+                    Text("Keep another Mac display active to switch this input.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let request = pendingInput, request.display == display.id, request.state.generation == state.generation, canSwitch {
+                    let canDisconnect = DisplayConnection.isAvailable
+                        && display.persistentID != nil && request.input != state.current
+                    let shouldDisconnect = canDisconnect && disconnectAfterInputSwitch
+                    Text("Switch to \(request.input.title)? Make sure that input has an active signal. You can switch back using the monitor’s input menu.")
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if canDisconnect {
+                        Toggle("Move Mac windows off this display", isOn: $disconnectAfterInputSwitch)
+                            .help("Disconnects this display from the Mac desktop after the input switch is confirmed.")
+                        if shouldDisconnect {
+                            Text("To return, select the Mac’s input on the monitor, then click Reconnect.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    HStack {
+                        Button("Cancel") { pendingInput = nil }
+                        Button(shouldDisconnect ? "Switch & Disconnect" : "Switch Input") {
+                            pendingInput = nil
+                            Task {
+                                let verified = await monitorControls.switchInput(
+                                    to: request.input, display: request.display, expected: state
+                                )
+                                DisplayModel.connectionLog.notice("Display \(request.display): input changed and verified: \(verified); disconnect selected: \(shouldDisconnect)")
+                                if verified, shouldDisconnect { model.disconnect(display) }
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+            case .probing, nil:
+                HStack {
+                    Text("Monitor input")
+                    Spacer()
+                    ProgressView().controlSize(.mini).accessibilityLabel("Checking monitor inputs")
+                }
+            case .unsupported:
+                Text("This connection doesn’t report switchable monitor inputs over DDC/CI.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let result = monitorControls.inputNotice[display.id] {
+                Text(result)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

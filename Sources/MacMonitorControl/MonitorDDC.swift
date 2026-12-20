@@ -6,9 +6,42 @@ import IOKit
 /// VESA MCCS codes for monitor hardware controls sent over DDC/CI.
 enum VCPCode: UInt8 {
     case brightness = 0x10
+    case contrast = 0x12
+    case inputSource = 0x60
     case speakerVolume = 0x62
     /// 1 = muted, 2 = unmuted.
     case speakerMute = 0x8D
+}
+
+enum MonitorInput: UInt16, CaseIterable {
+    case vga1 = 0x01, vga2 = 0x02, dvi1 = 0x03, dvi2 = 0x04
+    case displayPort1 = 0x0F, displayPort2 = 0x10, hdmi1 = 0x11, hdmi2 = 0x12
+
+    var title: String {
+        switch self {
+        case .vga1: "VGA 1"
+        case .vga2: "VGA 2"
+        case .dvi1: "DVI 1"
+        case .dvi2: "DVI 2"
+        case .displayPort1: "DisplayPort 1"
+        case .displayPort2: "DisplayPort 2"
+        case .hdmi1: "HDMI 1"
+        case .hdmi2: "HDMI 2"
+        }
+    }
+
+    // Match feature 60 at the top level of vcp(...), skipping other features' value lists.
+    private static let inputList = try? NSRegularExpression(
+        pattern: #"\bvcp\s*\(\s*(?:[0-9a-f]{2}(?:\s*\([^()]*\))?\s*)*?60\s*\(([^()]*)\)(?:[^()]|\([^()]*\))*\)"#,
+        options: .caseInsensitive
+    )
+
+    static func advertised(in capabilities: String) -> [MonitorInput] {
+        guard let match = inputList?.firstMatch(in: capabilities, range: NSRange(capabilities.startIndex..., in: capabilities)),
+              let values = Range(match.range(at: 1), in: capabilities) else { return [] }
+        let codes = Set(capabilities[values].split(whereSeparator: \.isWhitespace).compactMap { UInt16($0, radix: 16) })
+        return allCases.filter { codes.contains($0.rawValue) }
+    }
 }
 
 struct VCPReading: Equatable {
@@ -34,6 +67,7 @@ protocol MonitorDDC: AnyObject {
     var isAvailable: Bool { get }
     /// Returns every matched display, with its EDID UUID when available for audio routing.
     func reloadPorts(for displays: [CGDirectDisplayID]) async -> [CGDirectDisplayID: String?]
+    func capabilities(display: CGDirectDisplayID) async -> String?
     func read(_ code: VCPCode, display: CGDirectDisplayID) async -> VCPReading?
     func write(_ code: VCPCode, value: UInt16, display: CGDirectDisplayID) async -> Bool
 }
@@ -111,6 +145,22 @@ final class IOAVServiceDDC: MonitorDDC, @unchecked Sendable {
         }
     }
 
+    func capabilities(display: CGDirectDisplayID) async -> String? {
+        var data: [UInt8] = []
+        // shortcut: cap discovery at 64 fragments, revisit if a supported monitor needs a longer reply.
+        for _ in 0..<64 {
+            let offset = data.count
+            let request: [UInt8] = [0x83, 0xF3, UInt8(offset >> 8), UInt8(offset & 0xFF)]
+            guard let reply = await onQueue({ [self] in transfer(request, display: display, replyLength: 38) }),
+                  reply.count >= 6, reply[2] == 0xE3,
+                  Int(reply[3]) << 8 | Int(reply[4]) == offset else { return nil }
+            let fragment = reply[5..<(reply.count - 1)]
+            data.append(contentsOf: fragment.prefix { $0 != 0 })
+            if fragment.isEmpty || fragment.contains(0) { return String(bytes: data, encoding: .ascii) }
+        }
+        return nil
+    }
+
     func write(_ code: VCPCode, value: UInt16, display: CGDirectDisplayID) async -> Bool {
         await onQueue { [self] in
             transfer([0x84, 0x03, code.rawValue, UInt8(value >> 8), UInt8(value & 0xFF)], display: display, replyLength: 0) != nil
@@ -140,9 +190,11 @@ final class IOAVServiceDDC: MonitorDDC, @unchecked Sendable {
 
             usleep(50_000) // DDC/CI gives the monitor at least 40 ms to prepare its reply.
             var reply = [UInt8](repeating: 0, count: replyLength)
-            if api.read(service, 0x37, 0x51, &reply, UInt32(replyLength)) == kIOReturnSuccess,
-               reply.dropLast().reduce(0x50, ^) == reply[replyLength - 1] {
-                return reply
+            if api.read(service, 0x37, 0x51, &reply, UInt32(replyLength)) == kIOReturnSuccess {
+                let packetLength = Int(reply[1] & 0x7F) + 3
+                guard reply[0] == 0x6E, reply[1] & 0x80 != 0, packetLength <= reply.count,
+                      reply.prefix(packetLength).reduce(0x50, ^) == 0 else { continue }
+                return Array(reply.prefix(packetLength))
             }
         }
         return nil

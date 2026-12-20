@@ -25,6 +25,9 @@ See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shar
 - Assign a layout under **Saved Layouts → Layout Shortcut** to preview it from anywhere with **⌃⌥⌘L**. Open the menu bar panel within 15 seconds to choose **Keep** or **Revert**.
 - Adjust software dimming per display or use optional global dimming shortcuts.
 - Use **Hardware brightness** on supported external monitors to adjust their brightness over DDC/CI. **Software dimming** controls a separate screen overlay.
+- Adjust **Hardware contrast** on external monitors that report contrast over DDC/CI.
+- Choose **Monitor input** on a supported external display to switch to an input it advertises over DDC/CI. Keep another Mac display active and use the monitor’s own input menu to return to the Mac if the old input stops responding.
+- When switching to a different input, enable **Move Mac windows off this display** to disconnect it from the Mac desktop after the monitor confirms the switch. To return after a disconnect, select the Mac’s input using the monitor’s controls, then click **Reconnect**.
 - Set an external monitor’s **Speaker volume** and mute over the display cable (DDC/CI), for HDMI audio where the macOS volume slider is unavailable. Turn on **Volume Keys Adjust Monitor Speakers** in Settings to use the volume keys while that monitor plays audio; this needs Accessibility access and stays off while MonitorControl is running.
 - Enable **Reconnect Shortcut** in Settings to reconnect available displays with **⌃⌥⌘R**.
 - Disconnect and reconnect an external display while another desktop display is active. Switch inputs using the monitor’s controls.

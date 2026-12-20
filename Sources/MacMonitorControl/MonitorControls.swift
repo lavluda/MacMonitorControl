@@ -3,6 +3,7 @@ import ApplicationServices
 import Combine
 import CoreAudio
 import IOKit.hidsystem
+import OSLog
 
 /// External monitor controls over DDC/CI.
 @MainActor
@@ -20,9 +21,24 @@ final class MonitorControls: ObservableObject {
         case unsupported
     }
 
+    struct InputState: Equatable {
+        let current: MonitorInput
+        let choices: [MonitorInput]
+        let generation: UUID
+    }
+
+    enum InputSupport: Equatable {
+        case probing
+        case supported(InputState)
+        case unsupported
+    }
+
     @Published private(set) var support: [CGDirectDisplayID: Support] = [:]
-    @Published private(set) var brightness: [CGDirectDisplayID: VCPReading] = [:]
-    @Published private var requestedBrightness: [CGDirectDisplayID: UInt16] = [:]
+    @Published private(set) var videoLevels: [VCPCode: [CGDirectDisplayID: VCPReading]] = [:]
+    @Published private(set) var inputSupport: [CGDirectDisplayID: InputSupport] = [:]
+    @Published private(set) var switchingInput = false
+    @Published private(set) var inputNotice: [CGDirectDisplayID: String] = [:]
+    @Published private var requestedVideoLevels: [VCPCode: [CGDirectDisplayID: UInt16]] = [:]
     @Published private(set) var volumeKeysEnabled = false
     /// A failed write. Dismissable.
     @Published var notice: String?
@@ -31,11 +47,13 @@ final class MonitorControls: ObservableObject {
 
     static let monitorControlBundleID = "app.monitorcontrol.MonitorControl"
     private static let volumeKeysDefault = "monitorSpeakerVolumeKeys"
+    private static let inputLog = Logger(subsystem: "local.macmonitorcontrol.app", category: "MonitorInput")
 
     private let ddc: MonitorDDC
     private let keySource: VolumeKeySource
     private let defaults: UserDefaults
     private let externalDisplays: () -> [CGDirectDisplayID]
+    private let desktopDisplays: () -> Set<CGDirectDisplayID>
     private let currentAudioOutput: () -> AudioOutput?
     private let isMonitorControlRunning: () -> Bool
     private let overlays = DisplayOverlays()
@@ -58,6 +76,11 @@ final class MonitorControls: ObservableObject {
         externalDisplays: @escaping () -> [CGDirectDisplayID] = {
             DisplaySystem.onlineIDs().filter { CGDisplayIsBuiltin($0) == 0 && DisplayConnection.isConnected($0) }
         },
+        desktopDisplays: @escaping () -> Set<CGDirectDisplayID> = {
+            Set(DisplaySystem.onlineIDs().filter {
+                CGDisplayIsActive($0) != 0 && CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay
+            })
+        },
         currentAudioOutput: @escaping () -> AudioOutput? = AudioOutput.current,
         isMonitorControlRunning: @escaping () -> Bool = {
             !NSRunningApplication.runningApplications(withBundleIdentifier: MonitorControls.monitorControlBundleID).isEmpty
@@ -69,6 +92,7 @@ final class MonitorControls: ObservableObject {
         self.keySource = keySource
         self.defaults = defaults
         self.externalDisplays = externalDisplays
+        self.desktopDisplays = desktopDisplays
         self.currentAudioOutput = currentAudioOutput
         self.isMonitorControlRunning = isMonitorControlRunning
         keySource.handler = { [weak self] key, isDown in self?.handleKey(key, isDown: isDown) ?? false }
@@ -102,8 +126,9 @@ final class MonitorControls: ObservableObject {
         guard reprobeAll || ids != Set(support.keys) else { return }
         let generations = Dictionary(uniqueKeysWithValues: ids.map { ($0, UUID()) })
         support = generations.mapValues { _ in .probing }
-        brightness.removeAll()
-        requestedBrightness.removeAll()
+        inputSupport = generations.mapValues { _ in .probing }
+        videoLevels.removeAll()
+        requestedVideoLevels.removeAll()
         pendingWrites.removeAll()
         portGenerations = generations
         edidUUIDs.removeAll()
@@ -118,9 +143,17 @@ final class MonitorControls: ObservableObject {
             for id in ids.sorted() where portGenerations[id] == generations[id] {
                 guard ports.keys.contains(id) else {
                     support[id] = .unsupported
+                    inputSupport[id] = .unsupported
                     continue
                 }
-                let level = await ddc.read(.brightness, display: id)
+                for code in [VCPCode.brightness, .contrast] {
+                    guard portGenerations[id] == generations[id] else { break }
+                    let level = await ddc.read(code, display: id)
+                    guard portGenerations[id] == generations[id] else { break }
+                    if let level, level.maximum > 0, level.current <= level.maximum {
+                        videoLevels[code, default: [:]][id] = level
+                    }
+                }
                 guard portGenerations[id] == generations[id] else { continue }
                 let volume = await ddc.read(.speakerVolume, display: id)
                 guard portGenerations[id] == generations[id] else { continue }
@@ -131,24 +164,123 @@ final class MonitorControls: ObservableObject {
                                                       muted: mute.map { $0.current == 1 }))
                 }
                 guard portGenerations[id] == generations[id] else { continue }
-                if let level, level.maximum > 0, level.current <= level.maximum { brightness[id] = level }
                 support[id] = speakerSupport
+            }
+            for id in ids.sorted() where ports.keys.contains(id) {
+                guard let generation = generations[id], portGenerations[id] == generation else { continue }
+                let state = await probeInputs(display: id, generation: generation)
+                guard portGenerations[id] == generation else { continue }
+                inputSupport[id] = state.map(InputSupport.supported) ?? .unsupported
             }
         }
     }
 
     func waitForProbe() async { await probe?.value }
 
-    func brightnessValue(for id: CGDirectDisplayID) -> UInt16 {
-        requestedBrightness[id] ?? brightness[id]?.current ?? 0
+    private func probeInputs(display id: CGDirectDisplayID, generation: UUID) async -> InputState? {
+        guard let reading = await ddc.read(.inputSource, display: id),
+              let current = MonitorInput(rawValue: reading.current & 0xFF),
+              portGenerations[id] == generation,
+              let capabilities = await ddc.capabilities(display: id) else { return nil }
+        let choices = MonitorInput.advertised(in: capabilities)
+        guard choices.contains(current), choices.count > 1 else { return nil }
+        return InputState(current: current, choices: choices, generation: generation)
     }
 
-    func setBrightness(_ level: Int, display id: CGDirectDisplayID) {
-        guard let reading = brightness[id] else { return }
+    func canSwitchInput(display id: CGDirectDisplayID) -> Bool {
+        DisplayConnection.canDisconnect(id, desktopIDs: desktopDisplays())
+    }
+
+    func refreshCurrentInput(display id: CGDirectDisplayID, expected: InputState) async {
+        guard !switchingInput, inputSupport[id] == .supported(expected),
+              let reading = await ddc.read(.inputSource, display: id),
+              let current = MonitorInput(rawValue: reading.current & 0xFF),
+              !switchingInput, inputSupport[id] == .supported(expected) else { return }
+        inputSupport[id] = .supported(InputState(current: current, choices: expected.choices, generation: expected.generation))
+    }
+
+    @discardableResult
+    func switchInput(to input: MonitorInput, display id: CGDirectDisplayID, expected: InputState) async -> Bool {
+        guard !switchingInput else { return false }
+        Self.inputLog.notice("Display \(id): requested \(expected.current.title, privacy: .public) → \(input.title, privacy: .public)")
+        guard expected.choices.contains(input),
+              inputSupport[id] == .supported(expected), externalDisplays().contains(id) else {
+            inputNotice[id] = "The monitor’s inputs changed. Refresh Displays and choose the input again."
+            return false
+        }
+        guard canSwitchInput(display: id) else {
+            inputNotice[id] = "Keep another Mac display active before switching the monitor’s input."
+            return false
+        }
+
+        switchingInput = true
+        inputNotice[id] = nil
+        defer { switchingInput = false }
+
+        let reading = await ddc.read(.inputSource, display: id)
+        Self.inputLog.notice("Display \(id): preflight input code \(reading.map { Int($0.current & 0xFF) } ?? -1)")
+        guard let currentBefore = reading.flatMap({ MonitorInput(rawValue: $0.current & 0xFF) }),
+              inputSupport[id] == .supported(expected), externalDisplays().contains(id) else {
+            inputNotice[id] = "The current input couldn’t be verified. Refresh Displays and try again."
+            return false
+        }
+        if expected.choices.contains(currentBefore) {
+            inputSupport[id] = .supported(InputState(current: currentBefore, choices: expected.choices, generation: expected.generation))
+        }
+        guard currentBefore != input else {
+            inputNotice[id] = "The monitor is already on \(input.title)."
+            return false
+        }
+        guard canSwitchInput(display: id) else {
+            inputNotice[id] = "Keep another Mac display active before switching the monitor’s input."
+            return false
+        }
+        var current: MonitorInput?
+        for attempt in 1...2 {
+            let sent = await ddc.write(.inputSource, value: input.rawValue, display: id)
+            Self.inputLog.notice("Display \(id): attempt \(attempt), command sent: \(sent)")
+            guard sent else {
+                inputNotice[id] = "Couldn’t send the input switch. Check the source in the monitor’s input menu."
+                return false
+            }
+            // Some monitors stop answering on the old input after a successful switch.
+            try? await Task.sleep(for: .milliseconds(750))
+            let readback = portGenerations[id] == expected.generation
+                ? await ddc.read(.inputSource, display: id) : nil
+            let code = readback.map { Int($0.current & 0xFF) } ?? -1
+            Self.inputLog.notice("Display \(id): attempt \(attempt), readback input code \(code)")
+            current = readback.flatMap { MonitorInput(rawValue: $0.current & 0xFF) }
+            guard current == currentBefore, portGenerations[id] == expected.generation,
+                  externalDisplays().contains(id), canSwitchInput(display: id) else { break }
+        }
+        if portGenerations[id] == expected.generation {
+            if let current, expected.choices.contains(current) {
+                inputSupport[id] = .supported(InputState(current: current, choices: expected.choices, generation: expected.generation))
+            } else {
+                inputSupport[id] = .unsupported
+            }
+        }
+        if current == input {
+            inputNotice[id] = "The monitor reports \(input.title)."
+        } else if let current {
+            inputNotice[id] = "The monitor still reports \(current.title). Make sure the device on \(input.title) is awake and connected, or select it from the monitor’s input menu."
+        } else {
+            inputNotice[id] = "The monitor stopped responding after the switch request. Use its input menu to check the source or return to \(currentBefore.title)."
+            if !externalDisplays().contains(id) { notice = inputNotice[id] }
+        }
+        return current == input
+    }
+
+    func videoValue(_ code: VCPCode, display id: CGDirectDisplayID) -> UInt16 {
+        requestedVideoLevels[code]?[id] ?? videoLevels[code]?[id]?.current ?? 0
+    }
+
+    func setVideoValue(_ code: VCPCode, to level: Int, display id: CGDirectDisplayID) {
+        guard let reading = videoLevels[code]?[id] else { return }
         let value = UInt16(min(max(level, 0), Int(reading.maximum)))
-        guard value != brightnessValue(for: id) else { return }
-        requestedBrightness[id] = value
-        send(.brightness, value: value, display: id)
+        guard value != videoValue(code, display: id) else { return }
+        requestedVideoLevels[code, default: [:]][id] = value
+        send(code, value: value, display: id)
     }
 
     func setVolume(_ volume: Int, display id: CGDirectDisplayID) {
@@ -176,15 +308,18 @@ final class MonitorControls: ObservableObject {
                 guard let generation = portGenerations[id], externalDisplays().contains(id) else { continue }
                 let wrote = await ddc.write(code, value: value, display: id)
                 guard portGenerations[id] == generation else { continue }
-                if code == .brightness {
-                    guard pendingWrites[id]?[.brightness] == nil else { continue }
-                    let level = await ddc.read(.brightness, display: id)
+                if code == .brightness || code == .contrast {
+                    guard pendingWrites[id]?[code] == nil else { continue }
+                    let level = await ddc.read(code, display: id)
                     guard portGenerations[id] == generation else { continue }
-                    if let level, level.maximum > 0, level.current <= level.maximum { brightness[id] = level }
-                    guard pendingWrites[id]?[.brightness] == nil else { continue }
-                    requestedBrightness[id] = nil
-                    if !wrote || level?.current != value || brightness[id] != level {
-                        notice = "The monitor didn’t confirm the hardware brightness change. Check DDC/CI in its menu."
+                    if let level, level.maximum > 0, level.current <= level.maximum {
+                        videoLevels[code, default: [:]][id] = level
+                    }
+                    guard pendingWrites[id]?[code] == nil else { continue }
+                    requestedVideoLevels[code]?[id] = nil
+                    if !wrote || level?.current != value || videoLevels[code]?[id] != level {
+                        let control = code == .brightness ? "hardware brightness" : "hardware contrast"
+                        notice = "The monitor didn’t confirm the \(control) change. Check DDC/CI in its menu."
                     }
                 } else if !wrote {
                     notice = "The monitor didn’t accept the volume change. Check that DDC/CI is on in its menu."

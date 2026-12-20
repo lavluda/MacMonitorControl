@@ -2,9 +2,11 @@ import AppKit
 import ApplicationServices
 import Carbon
 import Combine
+import OSLog
 
 @MainActor
 final class DisplayModel: ObservableObject {
+    static let connectionLog = Logger(subsystem: "local.macmonitorcontrol.app", category: "DisplayConnection")
     @Published private(set) var displays: [Display] = []
     @Published private(set) var modes: [DisplayMode] = []
     @Published var selectedID: CGDirectDisplayID? {
@@ -356,8 +358,19 @@ final class DisplayModel: ObservableObject {
     }
 
     func disconnect(_ display: Display) {
+        Self.connectionLog.notice("Display \(display.id): macOS disconnect requested")
+        guard !coordinator.isActive, !changingConnection else {
+            Self.connectionLog.notice("Display \(display.id): disconnect skipped because another display change is active")
+            return
+        }
+        guard backend.isConnected(display.id) else {
+            Self.connectionLog.notice("Display \(display.id): disconnect skipped because macOS already reports it inactive")
+            refresh()
+            return
+        }
         let identity = backend.identity(for: display.id)
         guard let uuid = display.persistentID, identity.uuid == uuid else {
+            Self.connectionLog.notice("Display \(display.id): disconnect refused because the display identity could not be verified")
             error = ConnectionError.couldNotLocate.localizedDescription
             refresh()
             return
@@ -417,6 +430,9 @@ final class DisplayModel: ObservableObject {
                         reconnectedCount += 1
                     }
                 } catch {
+                    if !connected {
+                        Self.connectionLog.error("Display \(device.originalID): macOS disconnect failed: \(error.localizedDescription, privacy: .public)")
+                    }
                     failures.append("\(device.name) — \(error.localizedDescription)")
                 }
             }
@@ -459,12 +475,19 @@ final class DisplayModel: ObservableObject {
 
     private func changeConnection(of display: DisconnectedDisplay, connected: Bool) async throws -> CGDirectDisplayID? {
         try backend.setConnected(connected, identity: display.identity, expectedID: connected ? nil : display.originalID)
-        if !connected { disconnectedDisplays.append(display) }
+        if !connected {
+            Self.connectionLog.notice("Display \(display.originalID): macOS accepted the disconnect configuration")
+            disconnectedDisplays.append(display)
+        }
 
         for attempt in 0...8 {
             let ids = display.identity.matches(in: try backend.registeredDisplays())
             if connected, let currentID = ids.first(where: backend.isConnected) { return currentID }
-            if !connected, !backend.isConnected(ids.count == 1 ? ids[0] : display.originalID) { return nil }
+            if !connected, !backend.isConnected(ids.count == 1 ? ids[0] : display.originalID) {
+                let online = backend.displays().map(\.id).sorted()
+                Self.connectionLog.notice("Display \(display.originalID): macOS reports display inactive; online IDs: \(String(describing: online), privacy: .public)")
+                return nil
+            }
             if attempt < 8 { try await clock.sleep(for: .milliseconds(250)) }
         }
         throw ConnectionError.stateUnchanged(connected: connected)

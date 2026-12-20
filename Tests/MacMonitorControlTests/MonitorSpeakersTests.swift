@@ -6,9 +6,11 @@ private final class FakeDDC: MonitorDDC {
     var isAvailable = true
     var uuids: [CGDirectDisplayID: String?] = [:]
     var values: [CGDirectDisplayID: [VCPCode: VCPReading]] = [:]
+    var capabilityStrings: [CGDirectDisplayID: String] = [:]
     var writes: [(code: VCPCode, value: UInt16, display: CGDirectDisplayID)] = []
     var reloads = 0
     var acceptsBrightness = true
+    var acceptsInput = true
 
     func reloadPorts(for displays: [CGDirectDisplayID]) async -> [CGDirectDisplayID: String?] {
         reloads += 1
@@ -16,12 +18,16 @@ private final class FakeDDC: MonitorDDC {
     }
 
     func read(_ code: VCPCode, display: CGDirectDisplayID) async -> VCPReading? { values[display]?[code] }
+    func capabilities(display: CGDirectDisplayID) async -> String? { capabilityStrings[display] }
 
     func write(_ code: VCPCode, value: UInt16, display: CGDirectDisplayID) async -> Bool {
         writes.append((code, value, display))
         await Task.yield()
-        if code == .brightness, acceptsBrightness, let reading = values[display]?[code] {
+        if (code == .brightness && acceptsBrightness || code == .contrast), let reading = values[display]?[code] {
             values[display]?[code] = VCPReading(current: value, maximum: reading.maximum)
+        }
+        if code == .inputSource, acceptsInput {
+            values[display]?[code] = VCPReading(current: value, maximum: 0)
         }
         return true
     }
@@ -47,6 +53,7 @@ final class MonitorSpeakersTests: XCTestCase {
     private let ddc = FakeDDC()
     private let keys = FakeKeys()
     private var displays: [CGDirectDisplayID] = [2, 3]
+    private var desktopDisplays: Set<CGDirectDisplayID> = [1, 2, 3]
     private var output: AudioOutput?
     private var monitorControlRunning = false
     private var defaults: UserDefaults!
@@ -65,6 +72,7 @@ final class MonitorSpeakersTests: XCTestCase {
         let speakers = MonitorControls(
             ddc: ddc, keySource: keys, defaults: defaults,
             externalDisplays: { [unowned self] in displays },
+            desktopDisplays: { [unowned self] in desktopDisplays },
             currentAudioOutput: { [unowned self] in output },
             isMonitorControlRunning: { [unowned self] in monitorControlRunning },
             observeSystem: false
@@ -149,22 +157,112 @@ final class MonitorSpeakersTests: XCTestCase {
         ddc.values[3]?[.brightness] = VCPReading(current: 100, maximum: 80)
         let controls = await makeSpeakers()
         XCTAssertEqual(controls.support[2], .unsupported)
-        XCTAssertEqual(controls.brightness[2], VCPReading(current: 30, maximum: 80))
-        XCTAssertNil(controls.brightness[3])
+        XCTAssertEqual(controls.videoLevels[.brightness]?[2], VCPReading(current: 30, maximum: 80))
+        XCTAssertNil(controls.videoLevels[.brightness]?[3])
 
-        controls.setBrightness(45, display: 2)
-        controls.setBrightness(100, display: 2)
-        controls.setBrightness(50, display: 3)
+        controls.setVideoValue(.brightness, to: 45, display: 2)
+        controls.setVideoValue(.brightness, to: 100, display: 2)
+        controls.setVideoValue(.brightness, to: 50, display: 3)
         await controls.waitForWrites()
         XCTAssertEqual(ddc.writes.map(\.code), [.brightness])
         XCTAssertEqual(ddc.writes.map(\.value), [80])
-        XCTAssertEqual(controls.brightnessValue(for: 2), 80)
+        XCTAssertEqual(controls.videoValue(.brightness, display: 2), 80)
 
         ddc.acceptsBrightness = false
-        controls.setBrightness(55, display: 2)
+        controls.setVideoValue(.brightness, to: 55, display: 2)
         await controls.waitForWrites()
-        XCTAssertEqual(controls.brightnessValue(for: 2), 80)
+        XCTAssertEqual(controls.videoValue(.brightness, display: 2), 80)
         XCTAssertNotNil(controls.notice)
+    }
+
+    func testInputCapabilitiesUseOnlyTheTopLevelInputList() {
+        XCTAssertEqual(
+            MonitorInput.advertised(in: "(model(TEST)vcp(14(01 60 02) 60(11 0f 11 FF) 62))"),
+            [.displayPort1, .hdmi1]
+        )
+        XCTAssertTrue(MonitorInput.advertised(in: "(vcp(14(60) 60 62))").isEmpty)
+        XCTAssertTrue(MonitorInput.advertised(in: "(vcp(60(11 12)").isEmpty)
+    }
+
+    func testContrastUsesItsOwnRangeAndLeavesBrightnessAlone() async {
+        ddc.values[2]?[.brightness] = VCPReading(current: 22, maximum: 100)
+        ddc.values[2]?[.contrast] = VCPReading(current: 30, maximum: 60)
+        let controls = await makeSpeakers()
+        controls.setVideoValue(.contrast, to: 90, display: 2)
+        controls.setVideoValue(.contrast, to: 20, display: 3)
+        await controls.waitForWrites()
+
+        XCTAssertEqual(ddc.writes.map(\.code), [.contrast])
+        XCTAssertEqual(ddc.writes.map(\.value), [60])
+        XCTAssertEqual(controls.videoValue(.contrast, display: 2), 60)
+        XCTAssertEqual(controls.videoValue(.brightness, display: 2), 22)
+    }
+
+    func testInputSwitchRequiresAnAdvertisedInputAndAnotherDesktopDisplay() async throws {
+        ddc.capabilityStrings[2] = "(vcp(60(11 12)))"
+        ddc.values[2]?[.inputSource] = VCPReading(current: 0x11, maximum: 0)
+        let controls = await makeSpeakers()
+        guard case .supported(let initial) = controls.inputSupport[2] else {
+            return XCTFail("Expected HDMI inputs.")
+        }
+
+        await controls.switchInput(to: .displayPort1, display: 2, expected: initial)
+        desktopDisplays = [2]
+        await controls.switchInput(to: .hdmi2, display: 2, expected: initial)
+        XCTAssertTrue(ddc.writes.isEmpty)
+
+        desktopDisplays.insert(1)
+        ddc.acceptsInput = false
+        let unconfirmed = await controls.switchInput(to: .hdmi2, display: 2, expected: initial)
+        XCTAssertFalse(unconfirmed, "An unconfirmed switch must leave the Mac desktop connected.")
+        XCTAssertEqual(controls.inputSupport[2], .supported(initial))
+        XCTAssertEqual(ddc.writes.map(\.value), [0x12, 0x12])
+        XCTAssertTrue(controls.inputNotice[2]?.contains("still reports HDMI 1") == true)
+
+        ddc.acceptsInput = true
+        ddc.writes.removeAll()
+        let confirmed = await controls.switchInput(to: .hdmi2, display: 2, expected: initial)
+        XCTAssertTrue(confirmed)
+        XCTAssertEqual(ddc.writes.map(\.code), [.inputSource])
+        XCTAssertEqual(ddc.writes.map(\.value), [0x12])
+        XCTAssertEqual(controls.inputSupport[2], .supported(.init(
+            current: .hdmi2, choices: initial.choices, generation: initial.generation
+        )))
+        XCTAssertNil(controls.notice)
+        XCTAssertEqual(controls.inputNotice[2], "The monitor reports HDMI 2.")
+    }
+
+    func testStaleDisplayedInputDoesNotBlockConfirmedDestination() async {
+        ddc.capabilityStrings[2] = "(vcp(60(0F 10 11)))"
+        ddc.values[2]?[.inputSource] = VCPReading(current: 0x0F, maximum: 0)
+        let controls = await makeSpeakers()
+        guard case .supported(let shown) = controls.inputSupport[2] else {
+            return XCTFail("Expected supported monitor inputs.")
+        }
+        ddc.values[2]?[.inputSource] = VCPReading(current: 0x10, maximum: 0)
+
+        await controls.switchInput(to: .hdmi1, display: 2, expected: shown)
+
+        XCTAssertEqual(ddc.writes.map(\.value), [0x11])
+        XCTAssertEqual(controls.inputNotice[2], "The monitor reports HDMI 1.")
+    }
+
+    func testAlreadyActiveInputDoesNotAuthorizeDisconnect() async {
+        ddc.capabilityStrings[2] = "(vcp(60(0F 11)))"
+        ddc.values[2]?[.inputSource] = VCPReading(current: 0x0F, maximum: 0)
+        let controls = await makeSpeakers()
+        guard case .supported(let stale) = controls.inputSupport[2] else {
+            return XCTFail("Expected advertised inputs.")
+        }
+        ddc.values[2]?[.inputSource] = VCPReading(current: 0x11, maximum: 0)
+
+        let changed = await controls.switchInput(to: .hdmi1, display: 2, expected: stale)
+
+        XCTAssertFalse(changed)
+        XCTAssertTrue(ddc.writes.isEmpty)
+        XCTAssertEqual(controls.inputSupport[2], .supported(.init(
+            current: .hdmi1, choices: stale.choices, generation: stale.generation
+        )))
     }
 
     // MARK: Volume keys
