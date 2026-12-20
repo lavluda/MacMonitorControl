@@ -67,6 +67,18 @@ final class DisplayLayoutTests: XCTestCase {
 
 
 final class DisplayConnectionTests: XCTestCase {
+    func testDiagnosticsReportMatchingRegistrationsWithoutSerialsOrUUIDs() {
+        let monitor = DisplayConnection.Identity(uuid: "private-display-uuid", vendor: 10, model: 20, serial: 987654321)
+        let report = DisplayConnection.diagnosticLines(registered: [4: monitor, 2: monitor]) { $0 == 2 }
+            .joined(separator: "\n")
+
+        XCTAssertTrue(report.hasPrefix("Display 2 (external): active or mirrored"))
+        XCTAssertTrue(report.contains("Display 4 (external): registered, inactive"))
+        XCTAssertTrue(report.contains("matching registrations 2"))
+        XCTAssertFalse(report.contains("987654321"))
+        XCTAssertFalse(report.contains("private-display-uuid"))
+    }
+
     func testLastIndependentDisplayCannotBeDisconnected() {
         XCTAssertFalse(DisplayConnection.canDisconnect(10, desktopIDs: [10]))
         XCTAssertFalse(DisplayConnection.canDisconnect(10, desktopIDs: []))

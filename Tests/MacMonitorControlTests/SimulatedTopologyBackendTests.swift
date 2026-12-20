@@ -88,6 +88,25 @@ extension SimulatedTopologyBackendTests {
         XCTAssertTrue(backend.isConnected(2))
         XCTAssertTrue(model.disconnectedDisplays.isEmpty)
         XCTAssertEqual(model.selectedID, 2)
+        XCTAssertEqual(model.connectionNotice, "Reconnected External Display 2.")
+    }
+
+    func testRejectedReconnectNamesDisplayAndLeavesItAvailableToRetry() async throws {
+        let backend = makeBackend()
+        try backend.setConnected(false, identity: backend.identity(for: 2), expectedID: 2)
+        let model = DisplayModel(backend: backend)
+        let display = try XCTUnwrap(model.disconnectedDisplays.first)
+        backend.connectError = ConnectionError.reconnectRejected
+
+        model.reconnect(display)
+        for _ in 0..<20 where model.changingConnection {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        XCTAssertFalse(model.changingConnection)
+        XCTAssertTrue(model.error?.contains(display.name) == true)
+        XCTAssertTrue(model.error?.contains("cable state is unknown") == true)
+        XCTAssertEqual(model.disconnectedDisplays.first?.canReconnect, true)
     }
 }
 

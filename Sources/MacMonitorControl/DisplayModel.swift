@@ -16,7 +16,9 @@ final class DisplayModel: ObservableObject {
     @Published private(set) var shortcutsEnabled = false
     @Published private(set) var reconnectShortcutEnabled = false
     @Published private(set) var disconnectedDisplays: [DisconnectedDisplay] = []
-    @Published private(set) var changingConnection = false
+    @Published private(set) var connectionProgress: String?
+    @Published var connectionNotice: String?
+    var changingConnection: Bool { connectionProgress != nil }
     @Published private(set) var layoutPresets: [DisplayLayoutPreset] = []
     private let defaults: UserDefaults
     private var canSavePresets = true
@@ -328,7 +330,16 @@ final class DisplayModel: ObservableObject {
     }
 
     func reconnect(_ display: DisconnectedDisplay) {
-        guard let current = disconnectedDisplays.first(where: { $0.id == display.id }), current.canReconnect else { return }
+        guard !coordinator.isActive, !changingConnection else { return }
+        refresh()
+        guard let current = disconnectedDisplays.first(where: { $0.id == display.id }) else {
+            connectionNotice = "\(display.name) is already connected."
+            return
+        }
+        guard current.canReconnect else {
+            connectionNotice = ConnectionError.couldNotLocate.localizedDescription
+            return
+        }
         changeConnection(of: [current], connected: true)
     }
 
@@ -339,29 +350,72 @@ final class DisplayModel: ObservableObject {
     func reconnectAll() {
         guard !coordinator.isActive, !changingConnection else { return }
         refresh()
-        changeConnection(of: disconnectedDisplays.filter(\.canReconnect), connected: true)
+        let available = disconnectedDisplays.filter(\.canReconnect)
+        guard !available.isEmpty else {
+            connectionNotice = disconnectedDisplays.isEmpty
+                ? "No disconnected displays found."
+                : "No displays are available to reconnect. Check their cables and inputs, then try again."
+            return
+        }
+        changeConnection(of: available, connected: true)
     }
 
     private func changeConnection(of devices: [DisconnectedDisplay], connected: Bool) {
         guard !devices.isEmpty, !coordinator.isActive, !changingConnection else { return }
-        changingConnection = true
+        connectionNotice = nil
+        connectionProgress = connected ? "Reconnecting displays…" : "Disconnecting displays…"
         error = nil
 
         Task {
             var reconnectedID: CGDirectDisplayID?
+            var reconnectedCount = 0
             var failures: [String] = []
             for device in devices {
+                connectionProgress = connected ? "Reconnecting \(device.name)…" : "Disconnecting \(device.name)…"
                 do {
-                    if let id = try await changeConnection(of: device, connected: connected) { reconnectedID = id }
+                    if let id = try await changeConnection(of: device, connected: connected) {
+                        reconnectedID = id
+                        reconnectedCount += 1
+                    }
                 } catch {
-                    failures.append(devices.count == 1 ? error.localizedDescription : "\(device.name) — \(error.localizedDescription)")
+                    failures.append("\(device.name) — \(error.localizedDescription)")
                 }
             }
-            changingConnection = false
+            connectionProgress = nil
             refresh()
             if let reconnectedID, displays.contains(where: { $0.id == reconnectedID }) { selectedID = reconnectedID }
             if !failures.isEmpty { error = failures.joined(separator: "\n") }
+            if reconnectedCount > 0 {
+                connectionNotice = devices.count == 1
+                    ? "Reconnected \(devices[0].name)."
+                    : "Reconnected \(reconnectedCount) of \(devices.count) displays."
+            }
         }
+    }
+
+    func displayDiagnostics() -> String {
+        let online = backend.displays()
+        var lines = [
+            "MacMonitorControl display diagnostics",
+            "macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)",
+            "Display IDs are temporary. Serial numbers, UUIDs and display names are omitted.",
+            "Online display IDs: \(online.map(\.id).sorted())",
+            "Main display ID: \(backend.mainDisplayID)"
+        ]
+        do {
+            let registered = try backend.registeredDisplays()
+            lines.append("Registered displays: \(registered.count)")
+            lines += DisplayConnection.diagnosticLines(registered: registered, isConnected: backend.isConnected)
+            for display in disconnectedDisplays {
+                let ids = display.identity.matches(in: registered)
+                lines.append("Tracked disconnected display \(display.originalID): matching registration IDs \(ids)")
+            }
+        } catch DisplayChangeError.quartz(let code) {
+            lines.append("Display registration query failed (macOS error \(code.rawValue)).")
+        } catch {
+            lines.append("Display registration data is unavailable.")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func changeConnection(of display: DisconnectedDisplay, connected: Bool) async throws -> CGDirectDisplayID? {

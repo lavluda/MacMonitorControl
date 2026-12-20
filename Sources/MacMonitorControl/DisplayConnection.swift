@@ -73,6 +73,18 @@ enum DisplayConnection {
         CGDisplayIsActive(id) != 0 || CGDisplayIsInMirrorSet(id) != 0
     }
 
+    static func diagnosticLines(
+        registered: [CGDirectDisplayID: Identity],
+        isConnected: (CGDirectDisplayID) -> Bool
+    ) -> [String] {
+        registered.sorted { $0.key < $1.key }.map { id, identity in
+            let kind = identity.isBuiltIn ? "built-in" : "external"
+            let state = isConnected(id) ? "active or mirrored" : "registered, inactive"
+            let matches = identity.matches(in: registered).count
+            return "Display \(id) (\(kind)): \(state); vendor \(identity.vendor), model \(identity.model), matching registrations \(matches)"
+        }
+    }
+
     static func recoverableDisconnectedIDs(
         registered: [CGDirectDisplayID: Identity],
         isConnected: (CGDirectDisplayID) -> Bool
@@ -101,8 +113,7 @@ enum DisplayConnection {
                 do {
                     return try DisplaySystem.configure(.forAppOnly) { config in api.configure(config, id, true) }
                 } catch DisplayChangeError.quartz(.illegalArgument) {
-                    // macOS keeps an unplugged monitor registered but refuses to enable it.
-                    lastError = ConnectionError.notAttached
+                    lastError = ConnectionError.reconnectRejected
                 } catch {
                     lastError = error
                 }
@@ -141,18 +152,18 @@ enum DisplayConnection {
 enum ConnectionError: LocalizedError {
     case unavailable
     case couldNotLocate
-    case notAttached
+    case reconnectRejected
     case lastDisplay
     case stateUnchanged(connected: Bool)
 
     var errorDescription: String? {
         switch self {
-        case .unavailable: "Display disconnect is unavailable on this version of macOS."
-        case .couldNotLocate: "The Mac couldn’t identify this display. Check its input and HDMI cable, then try again."
-        case .notAttached: "The Mac can’t reach this display. Check that its cable is plugged in, then try again."
+        case .unavailable: "Software disconnect and reconnect are unavailable on this version of macOS."
+        case .couldNotLocate: "macOS couldn’t identify the display. Check its cable and input, then refresh the display list."
+        case .reconnectRejected: "macOS rejected the reconnect request (1001). The cable state is unknown. Check the cable and monitor input, then try again."
         case .lastDisplay: "Connect another usable display before disconnecting this one."
         case .stateUnchanged(let connected):
-            connected ? "The display hasn’t reconnected. Check its input and try again."
+            connected ? "macOS didn’t confirm the connection in time. Check the monitor input, then refresh the display list."
                 : "The display is still connected to the Mac."
         }
     }

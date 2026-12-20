@@ -26,6 +26,7 @@ See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shar
 - Set an external monitor’s **Speaker volume** and mute over the display cable (DDC/CI), for HDMI audio where the macOS volume slider is unavailable. Turn on **Volume Keys Adjust Monitor Speakers** in Settings to use the volume keys while that monitor plays audio; this needs Accessibility access and stays off while MonitorControl is running.
 - Enable **Reconnect Shortcut** in Settings to reconnect available displays with **⌃⌥⌘R**.
 - Disconnect and reconnect an external display while another desktop display is active. Switch inputs using the monitor’s controls.
+- Use **Settings → Copy Display Diagnostics** to share what macOS reports about your displays. The report omits serial numbers, display UUIDs, and custom names.
 
 Display mode and layout changes revert after 15 seconds unless you choose **Keep**. If you lose the picture during a preview, wait for the timer. Disconnect and monitor speaker volume use undocumented macOS APIs and can vary by OS version, monitor, and connection. Speaker volume needs an Apple silicon Mac and a monitor with DDC/CI turned on. The Mac App Store requires public APIs. [Apple App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/#software-requirements)
 

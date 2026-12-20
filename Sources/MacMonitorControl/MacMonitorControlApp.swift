@@ -40,9 +40,12 @@ private struct MonitorMenu: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if model.confirmationDeadline != nil { confirmation }
-                    if model.changingConnection {
-                        ProgressView("Updating display connection…")
+                    if let progress = model.connectionProgress {
+                        ProgressView(progress)
                             .controlSize(.small)
+                    }
+                    if let notice = model.connectionNotice {
+                        errorNotice(notice, icon: "info.circle") { model.connectionNotice = nil }
                     }
                     if let error = model.error { errorNotice(error) { model.error = nil } }
                     if let notice = speakers.notice { errorNotice(notice) { speakers.notice = nil } }
@@ -194,7 +197,7 @@ private struct MonitorMenu: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                         if !display.canReconnect {
-                            Text("Unavailable")
+                            Text("macOS can’t match this display. Check its cable and input, then refresh.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -457,10 +460,12 @@ private struct MonitorMenu: View {
         }
     }
 
-    private func errorNotice(_ message: String, dismiss: (() -> Void)? = nil) -> some View {
+    private func errorNotice(
+        _ message: String, icon: String = "exclamationmark.triangle.fill", dismiss: (() -> Void)? = nil
+    ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.yellow)
+            Image(systemName: icon)
+                .foregroundStyle(icon == "info.circle" ? Color.secondary : .yellow)
                 .accessibilityHidden(true)
             Text(message)
                 .font(.callout)
@@ -491,10 +496,21 @@ private struct MonitorMenu: View {
                     get: { speakers.volumeKeysEnabled }, set: speakers.setVolumeKeysEnabled
                 ))
                 Button("Reconnect All Displays", action: model.reconnectAll)
-                    .disabled(isBusy || !model.disconnectedDisplays.contains(where: \.canReconnect))
+                    .disabled(isBusy)
                 Button("Reset Software Dimming", action: model.resetDimming)
                 Divider()
                 Button("Refresh Displays", action: model.refresh)
+                Button("Copy Display Diagnostics") {
+                    let report = model.displayDiagnostics()
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    if pasteboard.setString(report, forType: .string) {
+                        model.connectionNotice = "Display diagnostics copied. Serial numbers and UUIDs are omitted."
+                    } else {
+                        model.error = "Couldn’t copy display diagnostics."
+                    }
+                }
+                .disabled(isBusy)
                 Button("Open macOS Display Settings") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") {
                         NSWorkspace.shared.open(url)
