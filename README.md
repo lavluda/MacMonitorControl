@@ -1,6 +1,12 @@
 # MacMonitorControl
 
-MacMonitorControl is a native macOS menu bar app for managing built-in and external displays. Use it to disconnect a shared HDMI monitor from your Mac desktop while you use its other input, then reconnect it without unplugging the cable.
+[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-147EFB?style=flat-square&logo=apple&logoColor=white)](#requirements)
+[![Build from source](https://img.shields.io/badge/Xcode-Build_from_source-1575F9?style=flat-square&logo=xcode&logoColor=white)](#build-and-run)
+[![License MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square)](LICENSE)
+
+**Manage your displays from the macOS menu bar.** Arrange, mirror, or dim your screens, and disconnect a shared HDMI monitor while using its other input. Reconnect it without unplugging the cable.
+
+[Screenshots](#screenshots) · [Features](#features) · [Build and run](#build-and-run)
 
 ## Screenshots
 
