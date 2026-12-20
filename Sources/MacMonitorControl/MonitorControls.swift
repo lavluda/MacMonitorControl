@@ -4,9 +4,9 @@ import Combine
 import CoreAudio
 import IOKit.hidsystem
 
-/// Monitor speaker volume and mute: a monitor hardware control over DDC/CI, separate from software dimming.
+/// External monitor controls over DDC/CI.
 @MainActor
-final class MonitorSpeakers: ObservableObject {
+final class MonitorControls: ObservableObject {
     struct State: Equatable {
         var volume: Int
         var maximum: Int
@@ -21,6 +21,8 @@ final class MonitorSpeakers: ObservableObject {
     }
 
     @Published private(set) var support: [CGDirectDisplayID: Support] = [:]
+    @Published private(set) var brightness: [CGDirectDisplayID: VCPReading] = [:]
+    @Published private var requestedBrightness: [CGDirectDisplayID: UInt16] = [:]
     @Published private(set) var volumeKeysEnabled = false
     /// A failed write. Dismissable.
     @Published var notice: String?
@@ -39,6 +41,7 @@ final class MonitorSpeakers: ObservableObject {
     private let overlays = DisplayOverlays()
     private var edidUUIDs: [CGDirectDisplayID: String] = [:]
     private var probe: Task<Void, Never>?
+    private var portGenerations: [CGDirectDisplayID: UUID] = [:]
     private var pendingWrites: [CGDirectDisplayID: [VCPCode: UInt16]] = [:]
     private var writers: [CGDirectDisplayID: Task<Void, Never>] = [:]
     private var observers = Set<AnyCancellable>()
@@ -53,11 +56,11 @@ final class MonitorSpeakers: ObservableObject {
         keySource: VolumeKeySource? = nil,
         defaults: UserDefaults = .standard,
         externalDisplays: @escaping () -> [CGDirectDisplayID] = {
-            DisplaySystem.onlineIDs().filter { CGDisplayIsBuiltin($0) == 0 && CGDisplayIsActive($0) != 0 }
+            DisplaySystem.onlineIDs().filter { CGDisplayIsBuiltin($0) == 0 && DisplayConnection.isConnected($0) }
         },
         currentAudioOutput: @escaping () -> AudioOutput? = AudioOutput.current,
         isMonitorControlRunning: @escaping () -> Bool = {
-            !NSRunningApplication.runningApplications(withBundleIdentifier: MonitorSpeakers.monitorControlBundleID).isEmpty
+            !NSRunningApplication.runningApplications(withBundleIdentifier: MonitorControls.monitorControlBundleID).isEmpty
         },
         observeSystem: Bool = true
     ) {
@@ -92,36 +95,61 @@ final class MonitorSpeakers: ObservableObject {
             .store(in: &observers)
     }
 
-    /// Probes displays that are new since the last refresh. Reconnected monitors return as new displays.
+    /// Rematch all ports when the display set changes, since an identical monitor can make a match ambiguous.
     func refresh(reprobeAll: Bool = false) {
         updateVolumeKeys()
         let ids = Set(externalDisplays())
-        if reprobeAll { support.removeAll() }
-        support = support.filter { ids.contains($0.key) }
-        let newIDs = ids.filter { support[$0] == nil }.sorted()
-        guard !newIDs.isEmpty else { return }
-        for id in newIDs { support[id] = .probing }
+        guard reprobeAll || ids != Set(support.keys) else { return }
+        let generations = Dictionary(uniqueKeysWithValues: ids.map { ($0, UUID()) })
+        support = generations.mapValues { _ in .probing }
+        brightness.removeAll()
+        requestedBrightness.removeAll()
+        pendingWrites.removeAll()
+        portGenerations = generations
+        edidUUIDs.removeAll()
 
         let previous = probe
         probe = Task { [ddc] in
             await previous?.value
-            let uuids = await ddc.reloadPorts(for: Array(ids))
-            edidUUIDs = uuids
-            for id in newIDs where support[id] == .probing {
-                guard uuids[id] != nil, let volume = await ddc.read(.speakerVolume, display: id), volume.maximum > 0 else {
-                    if support[id] == .probing { support[id] = .unsupported }
+            guard portGenerations == generations else { return }
+            let ports = await ddc.reloadPorts(for: Array(ids))
+            guard portGenerations == generations else { return }
+            edidUUIDs = ports.compactMapValues { $0 }
+            for id in ids.sorted() where portGenerations[id] == generations[id] {
+                guard ports.keys.contains(id) else {
+                    support[id] = .unsupported
                     continue
                 }
-                let mute = await ddc.read(.speakerMute, display: id)
-                if support[id] == .probing {
-                    support[id] = .supported(State(volume: Int(volume.current), maximum: Int(volume.maximum),
-                                                   muted: mute.map { $0.current == 1 }))
+                let level = await ddc.read(.brightness, display: id)
+                guard portGenerations[id] == generations[id] else { continue }
+                let volume = await ddc.read(.speakerVolume, display: id)
+                guard portGenerations[id] == generations[id] else { continue }
+                var speakerSupport = Support.unsupported
+                if let volume, volume.maximum > 0 {
+                    let mute = await ddc.read(.speakerMute, display: id)
+                    speakerSupport = .supported(State(volume: Int(volume.current), maximum: Int(volume.maximum),
+                                                      muted: mute.map { $0.current == 1 }))
                 }
+                guard portGenerations[id] == generations[id] else { continue }
+                if let level, level.maximum > 0, level.current <= level.maximum { brightness[id] = level }
+                support[id] = speakerSupport
             }
         }
     }
 
     func waitForProbe() async { await probe?.value }
+
+    func brightnessValue(for id: CGDirectDisplayID) -> UInt16 {
+        requestedBrightness[id] ?? brightness[id]?.current ?? 0
+    }
+
+    func setBrightness(_ level: Int, display id: CGDirectDisplayID) {
+        guard let reading = brightness[id] else { return }
+        let value = UInt16(min(max(level, 0), Int(reading.maximum)))
+        guard value != brightnessValue(for: id) else { return }
+        requestedBrightness[id] = value
+        send(.brightness, value: value, display: id)
+    }
 
     func setVolume(_ volume: Int, display id: CGDirectDisplayID) {
         guard case .supported(var state) = support[id] else { return }
@@ -145,7 +173,20 @@ final class MonitorSpeakers: ObservableObject {
         writers[id] = Task { [ddc] in
             while let (code, value) = pendingWrites[id]?.first {
                 pendingWrites[id]?[code] = nil
-                if await !ddc.write(code, value: value, display: id) {
+                guard let generation = portGenerations[id], externalDisplays().contains(id) else { continue }
+                let wrote = await ddc.write(code, value: value, display: id)
+                guard portGenerations[id] == generation else { continue }
+                if code == .brightness {
+                    guard pendingWrites[id]?[.brightness] == nil else { continue }
+                    let level = await ddc.read(.brightness, display: id)
+                    guard portGenerations[id] == generation else { continue }
+                    if let level, level.maximum > 0, level.current <= level.maximum { brightness[id] = level }
+                    guard pendingWrites[id]?[.brightness] == nil else { continue }
+                    requestedBrightness[id] = nil
+                    if !wrote || level?.current != value || brightness[id] != level {
+                        notice = "The monitor didn’t confirm the hardware brightness change. Check DDC/CI in its menu."
+                    }
+                } else if !wrote {
                     notice = "The monitor didn’t accept the volume change. Check that DDC/CI is on in its menu."
                 }
             }
@@ -240,7 +281,7 @@ enum VolumeKey: Equatable {
     /// The monitor the key should adjust, or `nil` to pass it to macOS.
     static func target(
         output: AudioOutput?, edidUUIDs: [CGDirectDisplayID: String],
-        supported: [CGDirectDisplayID: MonitorSpeakers.State], key: VolumeKey
+        supported: [CGDirectDisplayID: MonitorControls.State], key: VolumeKey
     ) -> CGDirectDisplayID? {
         guard let output, output.isDisplayConnection else { return nil }
         let matches = edidUUIDs.filter { $0.value == output.uid }.map(\.key)

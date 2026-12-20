@@ -4,14 +4,14 @@ import SwiftUI
 @main
 struct MacMonitorControlApp: App {
     @StateObject private var model = DisplayModel()
-    @StateObject private var speakers = MonitorSpeakers()
+    @StateObject private var monitorControls = MonitorControls()
 
     var body: some Scene {
         MenuBarExtra("Mac Monitor Control", systemImage: "display") {
-            MonitorMenu(model: model, speakers: speakers)
+            MonitorMenu(model: model, monitorControls: monitorControls)
                 .onAppear {
                     model.refresh()
-                    speakers.refresh()
+                    monitorControls.refresh()
                 }
         }
         .menuBarExtraStyle(.window)
@@ -20,7 +20,7 @@ struct MacMonitorControlApp: App {
 
 private struct MonitorMenu: View {
     @ObservedObject var model: DisplayModel
-    @ObservedObject var speakers: MonitorSpeakers
+    @ObservedObject var monitorControls: MonitorControls
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var savingLayout = false
     @State private var layoutName = ""
@@ -48,8 +48,8 @@ private struct MonitorMenu: View {
                         errorNotice(notice, icon: "info.circle") { model.connectionNotice = nil }
                     }
                     if let error = model.error { errorNotice(error) { model.error = nil } }
-                    if let notice = speakers.notice { errorNotice(notice) { speakers.notice = nil } }
-                    if let notice = speakers.volumeKeysNotice { errorNotice(notice) }
+                    if let notice = monitorControls.notice { errorNotice(notice) { monitorControls.notice = nil } }
+                    if let notice = monitorControls.volumeKeysNotice { errorNotice(notice) }
                     if savingLayout {
                         HStack {
                             TextField("Layout name", text: $layoutName).onSubmit(saveLayout)
@@ -252,6 +252,7 @@ private struct MonitorMenu: View {
                 .transition(.opacity)
             }
 
+            if !display.isBuiltIn { hardwareBrightnessControl(display) }
             if display.isMirrored {
                 Text("Adjust dimming and display mode on the mirror source.")
                     .font(.callout)
@@ -327,19 +328,55 @@ private struct MonitorMenu: View {
         }
     }
 
+    private func hardwareBrightnessControl(_ display: Display) -> some View {
+        let reading = monitorControls.brightness[display.id]
+        let percentage = reading.map {
+            (Double(monitorControls.brightnessValue(for: display.id)) / Double($0.maximum))
+                .formatted(.percent.precision(.fractionLength(0)))
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            controlTitle("Hardware brightness", value: percentage)
+            if let reading {
+                Slider(value: Binding(
+                    get: { Double(monitorControls.brightnessValue(for: display.id)) },
+                    set: { monitorControls.setBrightness(Int($0.rounded()), display: display.id) }
+                ), in: 0...Double(reading.maximum)) {
+                    Text("Hardware brightness")
+                } minimumValueLabel: {
+                    Image(systemName: "sun.min").foregroundStyle(.secondary)
+                } maximumValueLabel: {
+                    Image(systemName: "sun.max").foregroundStyle(.secondary)
+                }
+                .labelsHidden()
+                .accessibilityValue(percentage ?? "")
+                .help("Adjusts the monitor’s brightness over the display cable using DDC/CI.")
+            } else {
+                switch monitorControls.support[display.id] {
+                case .probing, nil:
+                    ProgressView().controlSize(.mini)
+                        .accessibilityLabel("Checking hardware brightness")
+                case .supported, .unsupported:
+                    Text("Brightness is unavailable over DDC/CI. Check the monitor’s DDC/CI setting and connection.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
     private func speakerControl(_ display: Display) -> some View {
-        let value: String? = if case .supported(let state) = speakers.support[display.id] {
+        let value: String? = if case .supported(let state) = monitorControls.support[display.id] {
             state.muted == true ? "Muted" : "\(state.volume * 100 / state.maximum)%"
         } else { nil }
 
         return VStack(alignment: .leading, spacing: 4) {
             controlTitle("Speaker volume", value: value)
-            switch speakers.support[display.id] {
+            switch monitorControls.support[display.id] {
             case .supported(let state):
                 HStack(spacing: 6) {
                     if let muted = state.muted {
                         Button {
-                            speakers.setMuted(!muted, display: display.id)
+                            monitorControls.setMuted(!muted, display: display.id)
                         } label: {
                             Image(systemName: muted ? "speaker.slash.fill" : "speaker.fill")
                                 .frame(width: 16)
@@ -357,7 +394,7 @@ private struct MonitorMenu: View {
                     }
                     Slider(value: Binding(
                         get: { Double(state.volume) },
-                        set: { speakers.setVolume(Int($0.rounded()), display: display.id) }
+                        set: { monitorControls.setVolume(Int($0.rounded()), display: display.id) }
                     ), in: 0...Double(state.maximum)) {
                         Text("Speaker volume")
                     }
@@ -369,7 +406,7 @@ private struct MonitorMenu: View {
                 }
                 .help("Sets the volume of the monitor’s own speakers over the display cable (DDC/CI).")
             case .unsupported:
-                Text(speakers.unsupportedReason)
+                Text(monitorControls.unsupportedReason)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             case .probing, nil:
@@ -493,13 +530,16 @@ private struct MonitorMenu: View {
                     get: { model.reconnectShortcutEnabled }, set: model.setReconnectShortcutEnabled
                 ))
                 Toggle("Volume Keys Adjust Monitor Speakers", isOn: Binding(
-                    get: { speakers.volumeKeysEnabled }, set: speakers.setVolumeKeysEnabled
+                    get: { monitorControls.volumeKeysEnabled }, set: monitorControls.setVolumeKeysEnabled
                 ))
                 Button("Reconnect All Displays", action: model.reconnectAll)
                     .disabled(isBusy)
                 Button("Reset Software Dimming", action: model.resetDimming)
                 Divider()
-                Button("Refresh Displays", action: model.refresh)
+                Button("Refresh Displays") {
+                    model.refresh()
+                    monitorControls.refresh(reprobeAll: true)
+                }
                 Button("Copy Display Diagnostics") {
                     let report = model.displayDiagnostics()
                     let pasteboard = NSPasteboard.general

@@ -24,12 +24,13 @@ See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shar
 - Save named layouts for the same set of monitors. Layouts restore arrangement, the main display, mirroring, and available resolution and refresh settings for independent displays. Older presets still restore layout settings.
 - Assign a layout under **Saved Layouts → Layout Shortcut** to preview it from anywhere with **⌃⌥⌘L**. Open the menu bar panel within 15 seconds to choose **Keep** or **Revert**.
 - Adjust software dimming per display or use optional global dimming shortcuts.
+- Use **Hardware brightness** on supported external monitors to adjust their brightness over DDC/CI. **Software dimming** controls a separate screen overlay.
 - Set an external monitor’s **Speaker volume** and mute over the display cable (DDC/CI), for HDMI audio where the macOS volume slider is unavailable. Turn on **Volume Keys Adjust Monitor Speakers** in Settings to use the volume keys while that monitor plays audio; this needs Accessibility access and stays off while MonitorControl is running.
 - Enable **Reconnect Shortcut** in Settings to reconnect available displays with **⌃⌥⌘R**.
 - Disconnect and reconnect an external display while another desktop display is active. Switch inputs using the monitor’s controls.
 - Use **Settings → Copy Display Diagnostics** to share what macOS reports about your displays. The report omits serial numbers, display UUIDs, and custom names.
 
-Display mode and layout changes revert after 15 seconds unless you choose **Keep**. If you lose the picture during a preview, wait for the timer. Disconnect and monitor speaker volume use undocumented macOS APIs and can vary by OS version, monitor, and connection. Speaker volume needs an Apple silicon Mac and a monitor with DDC/CI turned on. The Mac App Store requires public APIs. [Apple App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/#software-requirements)
+Display mode and layout changes revert after 15 seconds unless you choose **Keep**. If you lose the picture during a preview, wait for the timer. Disconnect and DDC/CI controls use undocumented macOS APIs and can vary by OS version, monitor, and connection. Hardware brightness and speaker volume need an Apple silicon Mac and a monitor with DDC/CI turned on. The Mac App Store requires public APIs. [Apple App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/#software-requirements)
 
 ## Requirements
 
@@ -65,7 +66,6 @@ Work is proposed in this order.
 | Priority | Feature | What to verify |
 | --- | --- | --- |
 | Next | Improve reconnect feedback and add a copyable display diagnostic with serial numbers redacted. | Exercise software disconnect, cable unplug/replug, wake, docks and identical monitors. Show when macOS cannot confirm a display's connection state. |
-| Later | Add hardware brightness to monitors that support it. | Verify DDC/CI readback on direct HDMI, USB-C and docks, and label hardware brightness separately from software dimming. |
 | Explore | Switch a shared monitor’s input from the panel. | Verify switching and manual recovery on supported hardware before exposing the control. |
 
 ## Contributing

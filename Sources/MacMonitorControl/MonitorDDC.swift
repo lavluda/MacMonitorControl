@@ -5,6 +5,7 @@ import IOKit
 
 /// VESA MCCS codes for monitor hardware controls sent over DDC/CI.
 enum VCPCode: UInt8 {
+    case brightness = 0x10
     case speakerVolume = 0x62
     /// 1 = muted, 2 = unmuted.
     case speakerMute = 0x8D
@@ -31,9 +32,8 @@ struct VCPReading: Equatable {
 /// Monitor hardware controls over the display cable. `IOAVServiceDDC` is the real implementation; tests fake it.
 protocol MonitorDDC: AnyObject {
     var isAvailable: Bool { get }
-    /// Re-matches DDC services to `displays` and returns each matched display's EDID UUID.
-    /// macOS uses the same string as the UID of the monitor's HDMI or DisplayPort audio device.
-    func reloadPorts(for displays: [CGDirectDisplayID]) async -> [CGDirectDisplayID: String]
+    /// Returns every matched display, with its EDID UUID when available for audio routing.
+    func reloadPorts(for displays: [CGDirectDisplayID]) async -> [CGDirectDisplayID: String?]
     func read(_ code: VCPCode, display: CGDirectDisplayID) async -> VCPReading?
     func write(_ code: VCPCode, value: UInt16, display: CGDirectDisplayID) async -> Bool
 }
@@ -52,6 +52,12 @@ struct DDCPortIdentity: Hashable {
             paired[id] = portIndexes[0]
         }
         return paired
+    }
+}
+
+extension DDCPortIdentity {
+    init(display id: CGDirectDisplayID) {
+        self.init(vendor: CGDisplayVendorNumber(id), model: CGDisplayModelNumber(id), serial: CGDisplaySerialNumber(id))
     }
 }
 
@@ -77,24 +83,22 @@ final class IOAVServiceDDC: MonitorDDC, @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "MacMonitorControl.ddc")
     // Accessed only on `queue`.
-    private var services: [CGDirectDisplayID: CFTypeRef] = [:]
+    private var services: [CGDirectDisplayID: (service: CFTypeRef, identity: DDCPortIdentity)] = [:]
     private var lastWrite: [CGDirectDisplayID: UInt64] = [:]
 
     var isAvailable: Bool { Self.api != nil }
 
-    func reloadPorts(for displays: [CGDirectDisplayID]) async -> [CGDirectDisplayID: String] {
+    func reloadPorts(for displays: [CGDirectDisplayID]) async -> [CGDirectDisplayID: String?] {
         await onQueue { [self] in
             services.removeAll()
             guard let api = Self.api else { return [:] }
             let ports = Self.externalPorts(api)
-            let identities = Dictionary(uniqueKeysWithValues: displays.map {
-                ($0, DDCPortIdentity(vendor: CGDisplayVendorNumber($0), model: CGDisplayModelNumber($0),
-                                     serial: CGDisplaySerialNumber($0)))
-            })
-            var uuids: [CGDirectDisplayID: String] = [:]
+            let identities = Dictionary(uniqueKeysWithValues: displays.map { ($0, DDCPortIdentity(display: $0)) })
+            var uuids: [CGDirectDisplayID: String?] = [:]
             for (id, index) in DDCPortIdentity.pair(ports: ports.map(\.identity), displays: identities) {
-                services[id] = ports[index].service
-                uuids[id] = ports[index].edidUUID
+                let port = ports[index]
+                services[id] = (port.service, port.identity)
+                uuids.updateValue(port.edidUUID, forKey: id)
             }
             return uuids
         }
@@ -121,7 +125,9 @@ final class IOAVServiceDDC: MonitorDDC, @unchecked Sendable {
 
     /// Sends one DDC/CI message to the monitor (I2C address 0x37), retrying a few times. Runs on `queue`.
     private func transfer(_ message: [UInt8], display: CGDirectDisplayID, replyLength: Int) -> [UInt8]? {
-        guard let api = Self.api, let service = services[display] else { return nil }
+        guard let api = Self.api, let port = services[display], CGDisplayIsOnline(display) != 0,
+              port.identity == DDCPortIdentity(display: display) else { return nil }
+        let service = port.service
         var packet = message + [message.reduce(0x6E ^ 0x51, ^)]
         for attempt in 0..<3 {
             if attempt > 0 { usleep(20_000) }

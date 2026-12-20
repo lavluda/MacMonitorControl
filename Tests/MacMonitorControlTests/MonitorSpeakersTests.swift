@@ -4,12 +4,13 @@ import XCTest
 
 private final class FakeDDC: MonitorDDC {
     var isAvailable = true
-    var uuids: [CGDirectDisplayID: String] = [:]
+    var uuids: [CGDirectDisplayID: String?] = [:]
     var values: [CGDirectDisplayID: [VCPCode: VCPReading]] = [:]
     var writes: [(code: VCPCode, value: UInt16, display: CGDirectDisplayID)] = []
     var reloads = 0
+    var acceptsBrightness = true
 
-    func reloadPorts(for displays: [CGDirectDisplayID]) async -> [CGDirectDisplayID: String] {
+    func reloadPorts(for displays: [CGDirectDisplayID]) async -> [CGDirectDisplayID: String?] {
         reloads += 1
         return uuids.filter { displays.contains($0.key) }
     }
@@ -19,6 +20,9 @@ private final class FakeDDC: MonitorDDC {
     func write(_ code: VCPCode, value: UInt16, display: CGDirectDisplayID) async -> Bool {
         writes.append((code, value, display))
         await Task.yield()
+        if code == .brightness, acceptsBrightness, let reading = values[display]?[code] {
+            values[display]?[code] = VCPReading(current: value, maximum: reading.maximum)
+        }
         return true
     }
 }
@@ -57,8 +61,8 @@ final class MonitorSpeakersTests: XCTestCase {
         ]
     }
 
-    private func makeSpeakers() async -> MonitorSpeakers {
-        let speakers = MonitorSpeakers(
+    private func makeSpeakers() async -> MonitorControls {
+        let speakers = MonitorControls(
             ddc: ddc, keySource: keys, defaults: defaults,
             externalDisplays: { [unowned self] in displays },
             currentAudioOutput: { [unowned self] in output },
@@ -139,10 +143,34 @@ final class MonitorSpeakersTests: XCTestCase {
         XCTAssertEqual(ddc.writes.filter { $0.code == .speakerMute }.map(\.value), [1])
     }
 
+    func testBrightnessIsIndependentOfAudioSupportAndUsesReportedRange() async {
+        ddc.uuids.updateValue(nil, forKey: 2)
+        ddc.values[2] = [.brightness: VCPReading(current: 30, maximum: 80)]
+        ddc.values[3]?[.brightness] = VCPReading(current: 100, maximum: 80)
+        let controls = await makeSpeakers()
+        XCTAssertEqual(controls.support[2], .unsupported)
+        XCTAssertEqual(controls.brightness[2], VCPReading(current: 30, maximum: 80))
+        XCTAssertNil(controls.brightness[3])
+
+        controls.setBrightness(45, display: 2)
+        controls.setBrightness(100, display: 2)
+        controls.setBrightness(50, display: 3)
+        await controls.waitForWrites()
+        XCTAssertEqual(ddc.writes.map(\.code), [.brightness])
+        XCTAssertEqual(ddc.writes.map(\.value), [80])
+        XCTAssertEqual(controls.brightnessValue(for: 2), 80)
+
+        ddc.acceptsBrightness = false
+        controls.setBrightness(55, display: 2)
+        await controls.waitForWrites()
+        XCTAssertEqual(controls.brightnessValue(for: 2), 80)
+        XCTAssertNotNil(controls.notice)
+    }
+
     // MARK: Volume keys
 
     func testKeysRouteOnlyToTheMonitorPlayingAudio() {
-        let states: [CGDirectDisplayID: MonitorSpeakers.State] = [
+        let states: [CGDirectDisplayID: MonitorControls.State] = [
             2: .init(volume: 25, maximum: 100, muted: false), 3: .init(volume: 17, maximum: 100, muted: nil)
         ]
         let uuids: [CGDirectDisplayID: String] = [2: "EDID-2", 3: "EDID-3"]
