@@ -32,6 +32,7 @@ private struct MonitorMenu: View {
     @State private var name = ""
     @State private var pendingInput: (display: CGDirectDisplayID, input: MonitorInput, state: MonitorControls.InputState)?
     @State private var disconnectAfterInputSwitch = false
+    @State private var choosingPreviewWindow = false
     @FocusState private var nameFocused: Bool
 
     private var isBusy: Bool {
@@ -281,14 +282,7 @@ private struct MonitorMenu: View {
                 inputControl(display)
             }
 
-            if displayPreview.displayID != nil {
-                Button("Close Picture in Picture", action: displayPreview.stop)
-            } else if !display.isMirrored {
-                Button(displayPreview.isStarting ? "Opening Picture in Picture…" : "Open Picture in Picture") {
-                    Task { await displayPreview.start(display: display.id, name: model.name(for: display)) }
-                }
-                .disabled(displayPreview.isStarting)
-            }
+            previewControls(display)
 
             let canArrange = model.displays.count > 1 && (!display.isMain || display.isMirrored)
             if !display.isBuiltIn || canArrange {
@@ -296,6 +290,47 @@ private struct MonitorMenu: View {
                     if canArrange { layoutControls(display) }
                     Spacer(minLength: 0)
                     if !display.isBuiltIn { disconnectControl(display) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func previewControls(_ display: Display) -> some View {
+        if displayPreview.isOpen {
+            Button("Close Picture in Picture", action: displayPreview.stop)
+        } else {
+            HStack {
+                if !display.isMirrored {
+                    Button("Preview Display") {
+                        choosingPreviewWindow = false
+                        Task { await displayPreview.start(display: display.id, name: model.name(for: display)) }
+                    }
+                }
+                Button(choosingPreviewWindow ? "Cancel" : "Choose Window…") {
+                    choosingPreviewWindow.toggle()
+                    if choosingPreviewWindow { Task { await displayPreview.loadWindows() } }
+                }
+            }
+            .disabled(displayPreview.isStarting)
+            if displayPreview.isStarting {
+                ProgressView("Opening Picture in Picture…").controlSize(.small)
+            } else if choosingPreviewWindow {
+                if displayPreview.isLoadingWindows {
+                    ProgressView("Finding windows…").controlSize(.small)
+                } else if displayPreview.windows.isEmpty {
+                    Text("No windows available to preview.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Menu("Select Window") {
+                        ForEach(displayPreview.windows) { window in
+                            Button(window.name) {
+                                choosingPreviewWindow = false
+                                Task { await displayPreview.start(window: window) }
+                            }
+                        }
+                        Divider()
+                        Button("Refresh Windows") { Task { await displayPreview.loadWindows() } }
+                    }
                 }
             }
         }

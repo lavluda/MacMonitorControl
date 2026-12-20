@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>Show the display you choose in a floating picture-in-picture window.</string>
+	<string>Show the display or window you choose in a floating picture-in-picture window.</string>
 </dict>
 </plist>

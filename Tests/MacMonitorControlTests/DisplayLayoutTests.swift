@@ -3,6 +3,28 @@ import XCTest
 @testable import MacMonitorControl
 
 final class DisplayLayoutTests: XCTestCase {
+    func testPictureInPictureCropKeepsContentCenteredAfterQuarterTurns() {
+        let source = CGSize(width: 400, height: 200)
+        let available = CGSize(width: 600, height: 600)
+        let crop = PreviewTransform(top: 0.25, left: 0.25)
+        let upright = crop.layout(source: source, available: available)
+        XCTAssertEqual(upright.viewport, CGSize(width: 600, height: 300))
+        XCTAssertEqual(upright.video, CGSize(width: 800, height: 400))
+        XCTAssertEqual(upright.center.x, 200, accuracy: 0.001)
+        XCTAssertEqual(upright.center.y, 100, accuracy: 0.001)
+
+        var rotated = crop
+        rotated.quarterTurns = 1
+        let clockwise = rotated.layout(source: source, available: available)
+        XCTAssertEqual(clockwise.viewport, CGSize(width: 300, height: 600))
+        XCTAssertEqual(clockwise.center.x, 200, accuracy: 0.001)
+        XCTAssertEqual(clockwise.center.y, 200, accuracy: 0.001)
+        rotated.quarterTurns = 3
+        let counterclockwise = rotated.layout(source: source, available: available)
+        XCTAssertEqual(counterclockwise.center.x, 100, accuracy: 0.001)
+        XCTAssertEqual(counterclockwise.center.y, 400, accuracy: 0.001)
+    }
+
     private let frames: [CGDirectDisplayID: CGRect] = [
         10: CGRect(x: 0, y: 0, width: 1800, height: 1000),
         20: CGRect(x: 1800, y: 0, width: 1200, height: 800),
