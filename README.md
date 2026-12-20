@@ -4,13 +4,15 @@ MacMonitorControl is a native macOS menu bar app for managing built-in and exter
 
 ## Screenshots
 
-| Connected displays · Light mode | Reconnect a display · Dark mode |
+| External monitor controls · Light mode | Desktop arrangement · Dark mode |
 | --- | --- |
-| <img src="docs/screenshots/connected-light.png" width="370" alt="Light-mode panel showing two connected displays, software dimming, and Disconnect from Mac"> | <img src="docs/screenshots/shared-display-dark.png" width="370" alt="Dark-mode panel showing one active display and a Reconnect button for the external monitor"> |
+| <img src="docs/screenshots/display-controls.png" width="370" alt="External monitor selected with resolution, speaker volume, layout, and disconnect controls"> | <img src="docs/screenshots/display-arrangement-dark.png" width="370" alt="Two displays in Extend mode with the built-in display selected in the desktop map"> |
+
+See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shared-monitor workflow.
 
 ## Features
 
-- Identify and rename displays and select them from a live desktop layout.
+- Identify and rename displays, then drag them in the desktop map to rearrange them.
 - Change available resolutions, scaling and refresh rates, arrange displays, set the main display, and mirror screens.
 - Switch all connected screens between **Extend** and **Mirror** from **Screen mode**.
 - Save named layouts for the same set of monitors. Layouts restore arrangement, the main display, and mirroring.
@@ -47,6 +49,17 @@ When building from an exFAT drive, keep Xcode’s derived data on an APFS volume
 ## Privacy
 
 Display identifiers, aliases, and app preferences are used locally. The app has no telemetry or network client.
+
+## Roadmap
+
+Work is proposed in this order.
+
+| Priority | Feature | What to verify |
+| --- | --- | --- |
+| Next | Improve reconnect feedback and add a copyable display diagnostic with serial numbers redacted. | Exercise software disconnect, cable unplug/replug, wake, docks and identical monitors. Show when macOS cannot confirm a display's connection state. |
+| Next | Save resolution and refresh rate in layout presets and add a shortcut to apply a preset. | Open existing presets, handle unavailable modes, and verify that Keep/Revert restores a usable setup. |
+| Later | Add hardware brightness to monitors that support it. | Verify DDC/CI readback on direct HDMI, USB-C and docks, and label hardware brightness separately from software dimming. |
+| Explore | Switch a shared monitor’s input from the panel. | Verify switching and manual recovery on supported hardware before exposing the control. |
 
 ## Contributing
 
