@@ -20,6 +20,7 @@ final class DisplayModel: ObservableObject {
     @Published var connectionNotice: String?
     var changingConnection: Bool { connectionProgress != nil }
     @Published private(set) var layoutPresets: [DisplayLayoutPreset] = []
+    @Published private(set) var layoutShortcutPresetID: UUID?
     private let defaults: UserDefaults
     private var canSavePresets = true
     @Published private var aliases = UserDefaults.standard.dictionary(forKey: "displayAliases") as? [String: String] ?? [:]
@@ -53,6 +54,11 @@ final class DisplayModel: ObservableObject {
     ) { [weak self] _ in
         self?.reconnectAll()
     }
+    private lazy var layoutShortcut = GlobalShortcuts(
+        signature: 0x4D4D434C, codes: [kVK_ANSI_L], modifiers: controlKey | optionKey | cmdKey
+    ) { [weak self] _ in
+        self?.applyShortcutLayout()
+    }
     private var observers = Set<AnyCancellable>()
     private let dimmingLimit = 0.75
 
@@ -82,6 +88,11 @@ final class DisplayModel: ObservableObject {
             .store(in: &observers)
         if defaults.bool(forKey: "globalDimmingShortcuts") { setShortcutsEnabled(true) }
         if defaults.bool(forKey: "globalReconnectShortcut") { setReconnectShortcutEnabled(true) }
+        if let storedID = defaults.string(forKey: "layoutShortcutPresetID"),
+           let id = UUID(uuidString: storedID),
+           let preset = layoutPresets.first(where: { $0.id == id }) {
+            setLayoutShortcut(preset)
+        }
     }
 
     func refresh() { refresh(reconcile: true) }
@@ -249,8 +260,10 @@ final class DisplayModel: ObservableObject {
     }
 
     func applyLayout(_ preset: DisplayLayoutPreset) {
+        guard !coordinator.isActive, !changingConnection else { return }
         do {
-            startPreview(targets: displays, changes: try preset.changes(for: displays))
+            let changes = try preset.changes(for: displays, modes: backend.modes(for:))
+            startPreview(targets: displays, changes: changes)
         } catch {
             self.error = error.localizedDescription
         }
@@ -259,9 +272,35 @@ final class DisplayModel: ObservableObject {
     func deleteLayout(_ preset: DisplayLayoutPreset) {
         do {
             try persistLayouts(layoutPresets.filter { $0.id != preset.id })
+            if preset.id == layoutShortcutPresetID { setLayoutShortcut(nil) }
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    func setLayoutShortcut(_ preset: DisplayLayoutPreset?) {
+        if let preset {
+            guard layoutPresets.contains(where: { $0.id == preset.id }) else { return }
+            guard layoutShortcut.register() else {
+                error = "⌃⌥⌘L is already in use or unavailable."
+                return
+            }
+        } else {
+            layoutShortcut.unregister()
+        }
+        layoutShortcutPresetID = preset?.id
+        defaults.set(preset?.id.uuidString, forKey: "layoutShortcutPresetID")
+    }
+
+    private func applyShortcutLayout() {
+        guard !coordinator.isActive, !changingConnection,
+              let preset = layoutPresets.first(where: { $0.id == layoutShortcutPresetID }) else { return }
+        refresh()
+        applyLayout(preset)
+        let message = confirmationDeadline != nil
+            ? "Open MacMonitorControl in the menu bar to keep or revert the layout."
+            : "Couldn’t apply the layout. Open MacMonitorControl for details."
+        overlays.showNotices(Dictionary(uniqueKeysWithValues: extendedDisplays.map { ($0.id, message) }))
     }
 
     private func persistLayouts(_ updated: [DisplayLayoutPreset]) throws {

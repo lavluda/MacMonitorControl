@@ -19,7 +19,7 @@ struct DisplayMode: Identifiable {
         return "\(size) · \(refreshRate)"
     }
 
-    fileprivate var signature: ModeSignature {
+    var signature: ModeSignature {
         ModeSignature(
             width: value.width, height: value.height,
             pixelWidth: value.pixelWidth, pixelHeight: value.pixelHeight,
@@ -28,7 +28,7 @@ struct DisplayMode: Identifiable {
     }
 }
 
-private struct ModeSignature: Hashable {
+struct ModeSignature: Codable, Hashable {
     let width: Int
     let height: Int
     let pixelWidth: Int

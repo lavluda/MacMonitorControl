@@ -530,6 +530,23 @@ private struct MonitorMenu: View {
                     ForEach(model.layoutPresets) { preset in
                         Button(preset.name) { model.applyLayout(preset) }
                     }
+                    Menu("Layout Shortcut (⌃⌥⌘L)") {
+                        ForEach(model.layoutPresets) { preset in
+                            Button {
+                                model.setLayoutShortcut(preset)
+                            } label: {
+                                if model.layoutShortcutPresetID == preset.id {
+                                    Label(preset.name, systemImage: "checkmark")
+                                } else {
+                                    Text(preset.name)
+                                }
+                            }
+                        }
+                        if model.layoutShortcutPresetID != nil {
+                            Divider()
+                            Button("Turn Off Layout Shortcut") { model.setLayoutShortcut(nil) }
+                        }
+                    }
                     Menu("Delete Layout") {
                         ForEach(model.layoutPresets) { preset in
                             Button(preset.name, role: .destructive) { model.deleteLayout(preset) }

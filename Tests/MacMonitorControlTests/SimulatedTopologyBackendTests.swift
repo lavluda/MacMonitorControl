@@ -184,6 +184,36 @@ extension SimulatedTopologyBackendTests {
 }
 
 extension SimulatedTopologyBackendTests {
+    func testPresetResolvesSavedModeBeforeApplyingOrigins() throws {
+        guard let quartzMode = CGDisplayCopyDisplayMode(CGMainDisplayID()) else {
+            throw XCTSkip("A display mode is required for this test.")
+        }
+        let mode = DisplayMode(value: quartzMode)
+        let live = SimulatedTopologyBackend.display(id: 40000, uuid: "main", isMain: true)
+        let saved = Display(
+            id: live.id, name: live.name, persistentID: live.persistentID, bounds: live.bounds,
+            isMain: true, isBuiltIn: false, mirrorSource: live.mirrorSource, currentMode: mode
+        )
+        let preset = try DisplayLayoutPreset(name: "Desk", displays: [saved])
+        let decoded = try JSONDecoder().decode(DisplayLayoutPreset.self, from: JSONEncoder().encode(preset))
+        XCTAssertEqual(decoded.screens.first?.mode, mode.signature)
+
+        let changes = try decoded.changes(for: [live]) { _ in [mode] }
+        XCTAssertEqual(changes.count, 2)
+        guard case .mode(let target, let resolved) = changes.first else {
+            return XCTFail("Expected a mode change before placement.")
+        }
+        XCTAssertEqual(target, live.id)
+        XCTAssertEqual(resolved.signature, mode.signature)
+        XCTAssertThrowsError(try decoded.changes(for: [live]) { _ in [] }) { error in
+            guard case LayoutPresetError.unavailableMode(let name, let signature) = error else {
+                return XCTFail("Expected the unavailable saved mode, got \(error).")
+            }
+            XCTAssertEqual(name, live.name)
+            XCTAssertEqual(signature, mode.signature)
+        }
+    }
+
     @MainActor
     func testSavedLayoutSurvivesRelaunchAndPreviewsOnNewRuntimeIDs() throws {
         let suite = "MacMonitorControl-layout-test-\(UUID())"
@@ -204,6 +234,7 @@ extension SimulatedTopologyBackendTests {
         let relaunched = DisplayModel(backend: backend, defaults: defaults)
         let preset = try XCTUnwrap(relaunched.layoutPresets.first)
         XCTAssertEqual(preset.name, "Desk")
+        XCTAssertTrue(preset.screens.allSatisfy { $0.mode == nil })
         relaunched.applyLayout(preset)
         XCTAssertNotNil(relaunched.confirmationDeadline)
         XCTAssertEqual(backend.live.first { $0.id == 40002 }?.bounds.origin, CGPoint(x: 1000, y: 0))

@@ -21,7 +21,8 @@ See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shar
 - Identify and rename displays, then drag them in the desktop map to rearrange them.
 - Change available resolutions, scaling and refresh rates, arrange displays, set the main display, and mirror screens.
 - Switch all connected screens between **Extend** and **Mirror** from **Screen mode**.
-- Save named layouts for the same set of monitors. Layouts restore arrangement, the main display, and mirroring.
+- Save named layouts for the same set of monitors. Layouts restore arrangement, the main display, mirroring, and available resolution and refresh settings for independent displays. Older presets still restore layout settings.
+- Assign a layout under **Saved Layouts → Layout Shortcut** to preview it from anywhere with **⌃⌥⌘L**. Open the menu bar panel within 15 seconds to choose **Keep** or **Revert**.
 - Adjust software dimming per display or use optional global dimming shortcuts.
 - Set an external monitor’s **Speaker volume** and mute over the display cable (DDC/CI), for HDMI audio where the macOS volume slider is unavailable. Turn on **Volume Keys Adjust Monitor Speakers** in Settings to use the volume keys while that monitor plays audio; this needs Accessibility access and stays off while MonitorControl is running.
 - Enable **Reconnect Shortcut** in Settings to reconnect available displays with **⌃⌥⌘R**.
@@ -64,7 +65,6 @@ Work is proposed in this order.
 | Priority | Feature | What to verify |
 | --- | --- | --- |
 | Next | Improve reconnect feedback and add a copyable display diagnostic with serial numbers redacted. | Exercise software disconnect, cable unplug/replug, wake, docks and identical monitors. Show when macOS cannot confirm a display's connection state. |
-| Next | Save resolution and refresh rate in layout presets and add a shortcut to apply a preset. | Open existing presets, handle unavailable modes, and verify that Keep/Revert restores a usable setup. |
 | Later | Add hardware brightness to monitors that support it. | Verify DDC/CI readback on direct HDMI, USB-C and docks, and label hardware brightness separately from software dimming. |
 | Explore | Switch a shared monitor’s input from the panel. | Verify switching and manual recovery on supported hardware before exposing the control. |
 
