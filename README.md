@@ -21,6 +21,7 @@ See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shar
 - Identify and rename displays, then drag them in the desktop map to rearrange them.
 - Change available resolutions, scaling and refresh rates, arrange displays, set the main display, and mirror screens.
 - Switch all connected screens between **Extend** and **Mirror** from **Screen mode**.
+- Choose **Open Picture in Picture** on a display to view it in a floating window. macOS requires Screen Recording permission for the preview. It stays local and stops when you close the preview.
 - Save named layouts for the same set of monitors. Layouts restore arrangement, the main display, mirroring, and available resolution and refresh settings for independent displays. Older presets still restore layout settings.
 - Assign a layout under **Saved Layouts → Layout Shortcut** to preview it from anywhere with **⌃⌥⌘L**. Open the menu bar panel within 15 seconds to choose **Keep** or **Revert**.
 - Adjust software dimming per display or use optional global dimming shortcuts.
@@ -65,12 +66,14 @@ Display identifiers, aliases, and app preferences are used locally. The app has 
 
 ## Roadmap
 
-Work is proposed in this order.
-
-| Priority | Feature | What to verify |
+| Phase | Features | What to verify |
 | --- | --- | --- |
-| Next | Improve reconnect feedback and add a copyable display diagnostic with serial numbers redacted. | Exercise software disconnect, cable unplug/replug, wake, docks and identical monitors. Show when macOS cannot confirm a display's connection state. |
-| Explore | Switch a shared monitor’s input from the panel. | Verify switching and manual recovery on supported hardware before exposing the control. |
+| 1 · Display preview | Display picture-in-picture is implemented. Next are window capture, cropping, and rotation. | Screen Recording permission, closing the preview, display removal, and avoiding a recursive preview. |
+| 2 · Multi-display workflows | Named display groups, linked hardware brightness and software dimming, and shortcuts for groups and presets. | Distinct display identities across wake and hot-plug, mixed DDC support, and rollback for layout changes. |
+| 3 · Color and automation | Color profile selection and favorites, reversible image adjustments, Shortcuts actions, and local scripting. | Profile switching and recovery, permission prompts, and clear errors for unsupported settings. |
+| 4 · Advanced modes | Prototype flexible HiDPI, configurable virtual displays, HDR/XDR controls, and display overrides. | Check API availability per macOS version, safe rollback, and hardware support before shipping. Review any new undocumented API dependency first. |
+
+Hardware validation continues across reconnect, input switching, USB-C and dock paths. See the [BetterDisplay free and Pro comparison](https://betterdisplay.pro/guide/licensing/free-and-pro-features/) for the feature reference.
 
 ## Contributing
 

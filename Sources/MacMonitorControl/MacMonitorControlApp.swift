@@ -5,10 +5,11 @@ import SwiftUI
 struct MacMonitorControlApp: App {
     @StateObject private var model = DisplayModel()
     @StateObject private var monitorControls = MonitorControls()
+    @StateObject private var displayPreview = DisplayPreview()
 
     var body: some Scene {
         MenuBarExtra("Mac Monitor Control", systemImage: "display") {
-            MonitorMenu(model: model, monitorControls: monitorControls)
+            MonitorMenu(model: model, monitorControls: monitorControls, displayPreview: displayPreview)
                 .onAppear {
                     model.refresh()
                     monitorControls.refresh()
@@ -21,6 +22,7 @@ struct MacMonitorControlApp: App {
 private struct MonitorMenu: View {
     @ObservedObject var model: DisplayModel
     @ObservedObject var monitorControls: MonitorControls
+    @ObservedObject var displayPreview: DisplayPreview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var savingLayout = false
     @State private var layoutName = ""
@@ -55,6 +57,7 @@ private struct MonitorMenu: View {
                         errorNotice(notice, icon: "info.circle") { model.connectionNotice = nil }
                     }
                     if let error = model.error { errorNotice(error) { model.error = nil } }
+                    if let error = displayPreview.error { errorNotice(error) { displayPreview.error = nil } }
                     if let notice = monitorControls.notice { errorNotice(notice) { monitorControls.notice = nil } }
                     if let notice = monitorControls.volumeKeysNotice { errorNotice(notice) }
                     if savingLayout {
@@ -276,6 +279,15 @@ private struct MonitorMenu: View {
             if !display.isBuiltIn {
                 speakerControl(display)
                 inputControl(display)
+            }
+
+            if displayPreview.displayID != nil {
+                Button("Close Picture in Picture", action: displayPreview.stop)
+            } else if !display.isMirrored {
+                Button(displayPreview.isStarting ? "Opening Picture in Picture…" : "Open Picture in Picture") {
+                    Task { await displayPreview.start(display: display.id, name: model.name(for: display)) }
+                }
+                .disabled(displayPreview.isStarting)
             }
 
             let canArrange = model.displays.count > 1 && (!display.isMain || display.isMirrored)

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F1B2C3D40101010101010102 /* DisplayPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B2C3D40101010101010101 /* DisplayPreview.swift */; };
 		A1D0C0DE00000000000000B3 /* MonitorSpeakersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D0C0DE00000000000000A3 /* MonitorSpeakersTests.swift */; };
 		A1D0C0DE00000000000000B2 /* MonitorControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D0C0DE00000000000000A2 /* MonitorControls.swift */; };
 		A1D0C0DE00000000000000B1 /* MonitorDDC.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D0C0DE00000000000000A1 /* MonitorDDC.swift */; };
@@ -38,6 +39,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		F1B2C3D40101010101010103 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F1B2C3D40101010101010101 /* DisplayPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayPreview.swift; sourceTree = "<group>"; };
 		A1D0C0DE00000000000000A3 /* MonitorSpeakersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorSpeakersTests.swift; sourceTree = "<group>"; };
 		A1D0C0DE00000000000000A2 /* MonitorControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorControls.swift; sourceTree = "<group>"; };
 		A1D0C0DE00000000000000A1 /* MonitorDDC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorDDC.swift; sourceTree = "<group>"; };
@@ -69,6 +72,8 @@
 				568ABCBDE40B69FE2DAADFA7 /* SimulatedTopologyBackend.swift */,
 				B0A70D1CA9385C5CCAA6E793 /* CoreGraphicsBackend.swift */,
 				D2E38529C66C4EE191E52EE2 /* DisplayLayoutPreset.swift */,
+				F1B2C3D40101010101010101 /* DisplayPreview.swift */,
+				F1B2C3D40101010101010103 /* Info.plist */,
 				A1D0C0DE00000000000000A2 /* MonitorControls.swift */,
 				A1D0C0DE00000000000000A1 /* MonitorDDC.swift */,
 				C35B6372FC09DCBCC86AF0DD /* DisplayTopologyBackend.swift */,
@@ -207,6 +212,7 @@
 				E40B69FE2DAADFA757712535 /* SimulatedTopologyBackend.swift in Sources */,
 				A9385C5CCAA6E793686B0A99 /* CoreGraphicsBackend.swift in Sources */,
 				B8DC764C31254CC089125CB0 /* DisplayLayoutPreset.swift in Sources */,
+				F1B2C3D40101010101010102 /* DisplayPreview.swift in Sources */,
 				A1D0C0DE00000000000000B2 /* MonitorControls.swift in Sources */,
 				A1D0C0DE00000000000000B1 /* MonitorDDC.swift in Sources */,
 				FC09DCBCC86AF0DD13818487 /* DisplayTopologyBackend.swift in Sources */,
@@ -250,6 +256,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Mac Monitor Control";
 				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_FILE = Sources/MacMonitorControl/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -423,6 +430,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Mac Monitor Control";
 				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_FILE = Sources/MacMonitorControl/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
