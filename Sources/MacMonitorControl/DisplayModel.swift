@@ -289,6 +289,20 @@ final class DisplayModel: ObservableObject {
         }
     }
 
+    /// `offset` is in display points, from a drag in the display map.
+    func move(_ display: Display, by offset: CGSize) {
+        guard let frame = frames[display.id] else { return }
+        let main = backend.mainDisplayID
+        let point = CGPoint(x: frame.minX + offset.width, y: frame.minY + offset.height)
+        do {
+            let origins = try DisplayLayout.origins(frames, moving: display.id, to: point, main: main)
+            guard origins != DisplayLayout.rebase(frames, main: main) else { return }
+            applyOrigins(origins, main: main, targets: [display])
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     func mirror(_ display: Display, source: Display?) {
         let targets = [display, source].compactMap { $0 }
         startPreview(targets: targets, changes: [.mirror(display.id, of: source?.id)])

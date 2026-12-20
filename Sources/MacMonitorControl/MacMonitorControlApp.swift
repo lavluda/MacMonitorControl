@@ -61,6 +61,8 @@ private struct MonitorMenu: View {
                     if !model.extendedDisplays.isEmpty {
                         DisplayMap(displays: model.displays, selectedID: model.selectedID) { id in
                             model.selectedID = id
+                        } move: { display, offset in
+                            model.move(display, by: offset)
                         }
                         .disabled(isBusy)
                     }
@@ -616,14 +618,27 @@ private struct DisplayMap: View {
     let displays: [Display]
     let selectedID: CGDirectDisplayID?
     let select: (CGDirectDisplayID) -> Void
+    let move: (Display, CGSize) -> Void
+    @State private var drag: (id: CGDirectDisplayID, offset: CGSize)?
 
     var body: some View {
         GeometryReader { proxy in
             let frames = Dictionary(uniqueKeysWithValues: displays.filter { !$0.isMirrored }.map { ($0.id, $0.bounds) })
             let tiles = DisplayLayout.diagram(frames, in: proxy.size)
+            let scale = DisplayLayout.diagramScale(frames, in: proxy.size)
             ForEach(Array(displays.enumerated()), id: \.element.id) { index, display in
                 if let tile = tiles[display.id] {
                     screenTile(display, number: index + 1, tile: tile)
+                        .offset(drag?.id == display.id ? drag?.offset ?? .zero : .zero)
+                        .zIndex(drag?.id == display.id ? 1 : 0)
+                        .highPriorityGesture(frames.count > 1 && scale > 0 ? DragGesture(minimumDistance: 4)
+                            .onChanged { drag = (display.id, $0.translation) }
+                            .onEnded { value in
+                                drag = nil
+                                move(display, CGSize(
+                                    width: value.translation.width / scale, height: value.translation.height / scale
+                                ))
+                            } : nil)
                 }
             }
         }
@@ -648,7 +663,7 @@ private struct DisplayMap: View {
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .help("Select display \(number)")
+        .help("Select display \(number). Drag to rearrange.")
         .position(x: tile.midX, y: tile.midY)
     }
 }

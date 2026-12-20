@@ -189,12 +189,19 @@ enum DisplayPosition: String, CaseIterable, Identifiable {
 }
 
 enum DisplayLayout {
+    /// Diagram points per display point, or 0 when nothing can be drawn.
+    static func diagramScale(_ frames: [CGDirectDisplayID: CGRect], in size: CGSize) -> CGFloat {
+        let bounds = frames.values.filter { !$0.isEmpty && !$0.isInfinite }.reduce(CGRect.null) { $0.union($1) }
+        guard !bounds.isEmpty, size.width > 0, size.height > 0 else { return 0 }
+        return min(size.width / bounds.width, size.height / bounds.height)
+    }
+
     static func diagram(_ frames: [CGDirectDisplayID: CGRect], in size: CGSize) -> [CGDirectDisplayID: CGRect] {
         let visible = frames.filter { !$0.value.isEmpty && !$0.value.isInfinite }
         let bounds = visible.values.reduce(CGRect.null) { $0.union($1) }
-        guard !bounds.isEmpty, size.width > 0, size.height > 0 else { return [:] }
+        let scale = diagramScale(visible, in: size)
+        guard scale > 0 else { return [:] }
 
-        let scale = min(size.width / bounds.width, size.height / bounds.height)
         let x = (size.width - bounds.width * scale) / 2
         let y = (size.height - bounds.height * scale) / 2
         return visible.mapValues { frame in
@@ -224,6 +231,38 @@ enum DisplayLayout {
         }
         var proposed = frames
         proposed[id] = CGRect(origin: position.origin(beside: reference, size: frame.size), size: frame.size)
+        return try validated(proposed, main: main)
+    }
+
+    /// Snaps a dragged display to the closest edge of another display that gives a valid arrangement.
+    static func origins(
+        _ frames: [CGDirectDisplayID: CGRect],
+        moving id: CGDirectDisplayID,
+        to point: CGPoint,
+        main: CGDirectDisplayID
+    ) throws -> [CGDirectDisplayID: CGPoint] {
+        guard let size = frames[id]?.size, frames[main] != nil else { throw DisplayChangeError.topologyChanged }
+        let candidates = frames.filter { $0.key != id }.values.flatMap { r -> [CGPoint] in
+            // Keep at least one point of shared edge so the displays stay touching.
+            let y = min(max(point.y, r.minY - size.height + 1), r.maxY - 1)
+            let x = min(max(point.x, r.minX - size.width + 1), r.maxX - 1)
+            return [
+                CGPoint(x: r.minX - size.width, y: y), CGPoint(x: r.maxX, y: y),
+                CGPoint(x: x, y: r.minY - size.height), CGPoint(x: x, y: r.maxY),
+            ]
+        }.sorted { hypot($0.x - point.x, $0.y - point.y) < hypot($1.x - point.x, $1.y - point.y) }
+
+        for origin in candidates {
+            var proposed = frames
+            proposed[id] = CGRect(origin: origin, size: size)
+            if let origins = try? validated(proposed, main: main) { return origins }
+        }
+        throw DisplayChangeError.arrangement
+    }
+
+    private static func validated(
+        _ proposed: [CGDirectDisplayID: CGRect], main: CGDirectDisplayID
+    ) throws -> [CGDirectDisplayID: CGPoint] {
         var connected: Set<CGDirectDisplayID> = [main]
         var pending = [main]
         while let next = pending.popLast(), let bounds = proposed[next] {

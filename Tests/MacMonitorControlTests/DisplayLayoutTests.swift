@@ -52,6 +52,14 @@ final class DisplayLayoutTests: XCTestCase {
         XCTAssertThrowsError(try DisplayLayout.origins(frames, moving: 30, beside: 10, position: .right, main: 10))
     }
 
+    func testDraggedDisplaySnapsToNearestFreeEdge() throws {
+        let above = try DisplayLayout.origins(frames, moving: 30, to: CGPoint(x: 100, y: -850), main: 10)
+        XCTAssertEqual(above[30], CGPoint(x: 100, y: -900))
+        // Dropped on top of display 10, it lands on the closest edge that does not overlap.
+        let dropped = try DisplayLayout.origins(frames, moving: 30, to: CGPoint(x: 200, y: 900), main: 10)
+        XCTAssertEqual(dropped[30], CGPoint(x: 200, y: 1000))
+    }
+
     func testRejectsMovingBridgeScreen() {
         XCTAssertThrowsError(try DisplayLayout.origins(frames, moving: 20, beside: 10, position: .left, main: 10))
     }
