@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    cat <<'USAGE'
+Usage: macmonitorcontrol <command> [arguments]
+  list-layouts                  List layout names and IDs as JSON
+  list-groups                   List group names and IDs as JSON
+  reconnect                     Reconnect available displays
+  preview-layout <name-or-id>   Preview a layout for 15 seconds
+  dim-group <name-or-id> <0-75> Set group software dimming
+USAGE
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    list-layouts|list-groups|reconnect) [ "$#" -eq 1 ] || { usage >&2; exit 2; } ;;
+    preview-layout) [ "$#" -eq 2 ] || { usage >&2; exit 2; } ;;
+    dim-group) [ "$#" -eq 3 ] || { usage >&2; exit 2; } ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+exec /usr/bin/osascript - "$@" <<'APPLESCRIPT'
+on run argv
+    tell application id "local.macmonitorcontrol.app" to return «event MMCCexec» argv
+end run
+APPLESCRIPT

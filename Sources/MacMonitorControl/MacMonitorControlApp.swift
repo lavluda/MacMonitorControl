@@ -11,6 +11,7 @@ struct MacMonitorControlApp: App {
     @StateObject private var imageAdjustments = DisplayImageAdjustments()
 
     init() {
+        LocalDisplayScripting.shared.register()
         let state = MonitorAppState.shared
         _model = StateObject(wrappedValue: state.model)
         _monitorControls = StateObject(wrappedValue: state.controls)

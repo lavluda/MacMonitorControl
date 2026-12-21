@@ -67,6 +67,20 @@ See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shar
 - In the Shortcuts editor, search for **MacMonitorControl** to add **Reconnect Displays**, **Preview Saved Display Layout**, or **Set Display Group Dimming**.
 - A saved layout action starts a temporary preview. Open the menu bar panel and click **Keep** within 15 seconds to save it.
 
+### Local scripting
+
+Launch MacMonitorControl, then run the bundled script from the repository. macOS may ask you to allow your terminal to control MacMonitorControl under **Privacy & Security → Automation**.
+
+```sh
+./scripts/macmonitorcontrol list-layouts
+./scripts/macmonitorcontrol list-groups
+./scripts/macmonitorcontrol preview-layout "Desk"
+./scripts/macmonitorcontrol dim-group "Evening" 25
+./scripts/macmonitorcontrol reconnect
+```
+
+The list commands produce JSON, and actions accept the displayed name or the listed UUID. Layout previews still require **Keep** within 15 seconds. Invalid commands and failed actions return a nonzero exit status. The script sends local Apple Events to the running app.
+
 ## Requirements
 
 - **macOS 14 or later** is the deployment target. Xcode 27.3 was used for the latest verified build.
@@ -100,7 +114,7 @@ Display identifiers, aliases, and app preferences stay local. Picture-in-picture
 | --- | --- | --- |
 | 1 · Display preview | Display and window picture-in-picture, edge cropping, and quarter-turn rotation are implemented. | Screen Recording permission, closing the preview, display removal, and avoiding a recursive preview. |
 | 2 · Multi-display workflows | Named display groups, linked brightness and dimming, and shortcuts for the selected group are implemented. | Continue testing mixed DDC support, identical displays, wake, and hot-plug. |
-| 3 · Color and automation | Color profiles, favorites, reversible image adjustments, and Shortcuts actions are implemented. Next is local scripting. | Profile switching and recovery across displays, permission prompts, and clear errors for unsupported settings. |
+| 3 · Color and automation | Color profiles, favorites, reversible image adjustments, Shortcuts actions, and local scripting are implemented. | Profile switching and recovery across displays, permission prompts, and clear errors for unsupported settings. |
 | 4 · Advanced modes | Prototype flexible HiDPI, configurable virtual displays, HDR/XDR controls, and display overrides. | Check API availability per macOS version, safe rollback, and hardware support before shipping. Review any new undocumented API dependency first. |
 
 Hardware validation continues across reconnect, input switching, USB-C and dock paths. See the [BetterDisplay free and Pro comparison](https://betterdisplay.pro/guide/licensing/free-and-pro-features/) for the feature reference.
