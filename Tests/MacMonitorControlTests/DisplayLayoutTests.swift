@@ -3,6 +3,26 @@ import XCTest
 @testable import MacMonitorControl
 
 final class DisplayLayoutTests: XCTestCase {
+    func testSoftwareImageAdjustmentsPreserveNeutralAndBoundContrastAndWarmth() {
+        let samples: [CGGammaValue] = [0, 0.25, 0.5, 0.75, 1]
+        let original = DisplayGammaTable(red: samples, green: samples, blue: samples)
+        XCTAssertEqual(original.applying(.init()), original)
+
+        let contrast = original.applying(.init(contrast: 0.5))
+        XCTAssertLessThan(contrast.red[1], samples[1])
+        XCTAssertGreaterThan(contrast.red[3], samples[3])
+        XCTAssertEqual(contrast.red[0], 0)
+        XCTAssertEqual(contrast.red[2], 0.5)
+        XCTAssertEqual(contrast.red[4], 1)
+
+        let warm = original.applying(.init(warmth: 0.5))
+        let cool = original.applying(.init(warmth: -0.5))
+        XCTAssertEqual(warm.red, samples)
+        XCTAssertLessThan(warm.blue[4], warm.green[4])
+        XCTAssertEqual(cool.blue, samples)
+        XCTAssertLessThan(cool.red[4], cool.green[4])
+    }
+
     @MainActor
     func testColorProfileFavoritesFollowDisplayIdentityAcrossRelaunch() throws {
         let suite = "MacMonitorControl-color-test-\(UUID())"

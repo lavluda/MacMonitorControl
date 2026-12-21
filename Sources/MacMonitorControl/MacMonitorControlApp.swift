@@ -8,6 +8,7 @@ struct MacMonitorControlApp: App {
     @StateObject private var displayGroups: DisplayGroups
     @StateObject private var displayPreview = DisplayPreview()
     @StateObject private var colorProfiles = DisplayColorProfiles()
+    @StateObject private var imageAdjustments = DisplayImageAdjustments()
 
     init() {
         let model = DisplayModel()
@@ -21,7 +22,7 @@ struct MacMonitorControlApp: App {
         MenuBarExtra("Mac Monitor Control", systemImage: "display") {
             MonitorMenu(
                 model: model, monitorControls: monitorControls, displayPreview: displayPreview,
-                displayGroups: displayGroups, colorProfiles: colorProfiles
+                displayGroups: displayGroups, colorProfiles: colorProfiles, imageAdjustments: imageAdjustments
             )
                 .onAppear {
                     model.refresh()
@@ -38,6 +39,7 @@ private struct MonitorMenu: View {
     @ObservedObject var displayPreview: DisplayPreview
     @ObservedObject var displayGroups: DisplayGroups
     @ObservedObject var colorProfiles: DisplayColorProfiles
+    @ObservedObject var imageAdjustments: DisplayImageAdjustments
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var savingLayout = false
     @State private var layoutName = ""
@@ -80,6 +82,7 @@ private struct MonitorMenu: View {
                     if let error = displayPreview.error { errorNotice(error) { displayPreview.error = nil } }
                     if let error = displayGroups.error { errorNotice(error) { displayGroups.error = nil } }
                     if let error = colorProfiles.error { errorNotice(error) { colorProfiles.error = nil } }
+                    if let error = imageAdjustments.error { errorNotice(error) { imageAdjustments.error = nil } }
                     if let notice = monitorControls.notice { errorNotice(notice) { monitorControls.notice = nil } }
                     if let notice = monitorControls.volumeKeysNotice { errorNotice(notice) }
                     if savingLayout {
@@ -302,7 +305,10 @@ private struct MonitorMenu: View {
             } else {
                 dimmingControl(display)
                 if !model.modes.isEmpty { modeControl(display) }
-                if model.canRename(display) { colorProfileControl(display) }
+                if model.canRename(display) {
+                    colorProfileControl(display)
+                    imageAdjustmentControls(display)
+                }
             }
             if !display.isBuiltIn {
                 speakerControl(display)
@@ -332,18 +338,18 @@ private struct MonitorMenu: View {
                 let active = colorProfiles.profiles.first { $0.url == colorProfiles.current }
                 let favorites = colorProfiles.profiles.filter { colorProfiles.isFavorite($0, for: display) }
                 Menu(active?.name ?? "Factory Default") {
-                    Button("Factory Default") { Task { await colorProfiles.apply(nil, to: display) } }
+                    Button("Factory Default") { applyColorProfile(nil, to: display) }
                     if !favorites.isEmpty {
                         Section("Favorites") {
                             ForEach(favorites) { profile in
-                                Button(profile.name) { Task { await colorProfiles.apply(profile, to: display) } }
+                                Button(profile.name) { applyColorProfile(profile, to: display) }
                             }
                         }
                     }
                     Menu("All Profiles") {
                         ForEach(colorProfiles.profiles) { profile in
                             Button {
-                                Task { await colorProfiles.apply(profile, to: display) }
+                                applyColorProfile(profile, to: display)
                             } label: {
                                 if profile.id == active?.id { Label(profile.name, systemImage: "checkmark") }
                                 else { Text(profile.name) }
@@ -362,6 +368,44 @@ private struct MonitorMenu: View {
             } else {
                 Button("Load Profiles") { Task { await colorProfiles.load(for: display) } }
             }
+        }
+    }
+
+    private func applyColorProfile(_ profile: DisplayColorProfile?, to display: Display) {
+        guard imageAdjustments.reset(display) else { return }
+        Task { await colorProfiles.apply(profile, to: display) }
+    }
+
+    private func imageAdjustmentControls(_ display: Display) -> some View {
+        DisclosureGroup("Image Adjustments") {
+            VStack(alignment: .leading, spacing: 8) {
+                imageSlider("Software contrast", display: display, setting: \.contrast)
+                imageSlider("Warmth", display: display, setting: \.warmth)
+                Button("Reset Image Adjustments") { imageAdjustments.reset(display) }
+                    .disabled(!imageAdjustments.hasAdjustments(for: display))
+            }
+            .padding(.top, 6)
+        }
+        .disabled(colorProfiles.isLoading)
+    }
+
+    private func imageSlider(
+        _ title: String, display: Display, setting: WritableKeyPath<DisplayImageSettings, Double>
+    ) -> some View {
+        let percent = imageAdjustments.value(for: display)[keyPath: setting]
+            .formatted(.percent.precision(.fractionLength(0)))
+        return VStack(alignment: .leading, spacing: 4) {
+            controlTitle(title, value: percent)
+            Slider(value: Binding(
+                get: { imageAdjustments.value(for: display)[keyPath: setting] },
+                set: {
+                    var value = imageAdjustments.value(for: display)
+                    value[keyPath: setting] = $0
+                    imageAdjustments.apply(value, to: display)
+                }
+            ), in: -1...1, step: 0.05) { Text(title) }
+            .labelsHidden()
+            .accessibilityValue(percent)
         }
     }
 

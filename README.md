@@ -54,6 +54,7 @@ See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shar
 
 - Choose **Load Profiles** for an independent display, then select an installed ICC display profile from **Color profile**. Use **Factory Default** to remove a custom profile and return to the display’s default.
 - Choose **Favorite Current Profile** to keep a profile near the top of the menu for that display.
+- Open **Image Adjustments** for temporary software contrast and warmth. **Reset Image Adjustments** restores the original settings. The app also restores them on normal quit and before applying another color profile.
 
 ### Display groups
 
@@ -94,7 +95,7 @@ Display identifiers, aliases, and app preferences stay local. Picture-in-picture
 | --- | --- | --- |
 | 1 · Display preview | Display and window picture-in-picture, edge cropping, and quarter-turn rotation are implemented. | Screen Recording permission, closing the preview, display removal, and avoiding a recursive preview. |
 | 2 · Multi-display workflows | Named display groups, linked brightness and dimming, and shortcuts for the selected group are implemented. | Continue testing mixed DDC support, identical displays, wake, and hot-plug. |
-| 3 · Color and automation | Color profile selection and favorites are implemented. Next are reversible image adjustments, Shortcuts actions, and local scripting. | Profile switching and recovery across displays, permission prompts, and clear errors for unsupported settings. |
+| 3 · Color and automation | Color profiles, favorites, and reversible image adjustments are implemented. Next are Shortcuts actions and local scripting. | Profile switching and recovery across displays, permission prompts, and clear errors for unsupported settings. |
 | 4 · Advanced modes | Prototype flexible HiDPI, configurable virtual displays, HDR/XDR controls, and display overrides. | Check API availability per macOS version, safe rollback, and hardware support before shipping. Review any new undocumented API dependency first. |
 
 Hardware validation continues across reconnect, input switching, USB-C and dock paths. See the [BetterDisplay free and Pro comparison](https://betterdisplay.pro/guide/licensing/free-and-pro-features/) for the feature reference.
