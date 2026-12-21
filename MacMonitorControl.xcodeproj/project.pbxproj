@@ -10,6 +10,7 @@
 		F1B2C3D40101010101010102 /* DisplayPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B2C3D40101010101010101 /* DisplayPreview.swift */; };
 		F1B2C3D40101010101010302 /* DisplayColorProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B2C3D40101010101010301 /* DisplayColorProfiles.swift */; };
 		F1B2C3D40101010101010402 /* DisplayImageAdjustments.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B2C3D40101010101010401 /* DisplayImageAdjustments.swift */; };
+		F1B2C3D40101010101010502 /* DisplayShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B2C3D40101010101010501 /* DisplayShortcuts.swift */; };
 		F1B2C3D40101010101010202 /* DisplayGroups.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B2C3D40101010101010201 /* DisplayGroups.swift */; };
 		A1D0C0DE00000000000000B3 /* MonitorSpeakersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D0C0DE00000000000000A3 /* MonitorSpeakersTests.swift */; };
 		A1D0C0DE00000000000000B2 /* MonitorControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D0C0DE00000000000000A2 /* MonitorControls.swift */; };
@@ -46,6 +47,7 @@
 		F1B2C3D40101010101010101 /* DisplayPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayPreview.swift; sourceTree = "<group>"; };
 		F1B2C3D40101010101010301 /* DisplayColorProfiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayColorProfiles.swift; sourceTree = "<group>"; };
 		F1B2C3D40101010101010401 /* DisplayImageAdjustments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayImageAdjustments.swift; sourceTree = "<group>"; };
+		F1B2C3D40101010101010501 /* DisplayShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayShortcuts.swift; sourceTree = "<group>"; };
 		F1B2C3D40101010101010201 /* DisplayGroups.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayGroups.swift; sourceTree = "<group>"; };
 		A1D0C0DE00000000000000A3 /* MonitorSpeakersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorSpeakersTests.swift; sourceTree = "<group>"; };
 		A1D0C0DE00000000000000A2 /* MonitorControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorControls.swift; sourceTree = "<group>"; };
@@ -81,6 +83,7 @@
 				F1B2C3D40101010101010101 /* DisplayPreview.swift */,
 				F1B2C3D40101010101010301 /* DisplayColorProfiles.swift */,
 				F1B2C3D40101010101010401 /* DisplayImageAdjustments.swift */,
+				F1B2C3D40101010101010501 /* DisplayShortcuts.swift */,
 				F1B2C3D40101010101010201 /* DisplayGroups.swift */,
 				F1B2C3D40101010101010103 /* Info.plist */,
 				A1D0C0DE00000000000000A2 /* MonitorControls.swift */,
@@ -224,6 +227,7 @@
 				F1B2C3D40101010101010102 /* DisplayPreview.swift in Sources */,
 				F1B2C3D40101010101010302 /* DisplayColorProfiles.swift in Sources */,
 				F1B2C3D40101010101010402 /* DisplayImageAdjustments.swift in Sources */,
+				F1B2C3D40101010101010502 /* DisplayShortcuts.swift in Sources */,
 				F1B2C3D40101010101010202 /* DisplayGroups.swift in Sources */,
 				A1D0C0DE00000000000000B2 /* MonitorControls.swift in Sources */,
 				A1D0C0DE00000000000000B1 /* MonitorDDC.swift in Sources */,

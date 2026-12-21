@@ -11,11 +11,10 @@ struct MacMonitorControlApp: App {
     @StateObject private var imageAdjustments = DisplayImageAdjustments()
 
     init() {
-        let model = DisplayModel()
-        let controls = MonitorControls()
-        _model = StateObject(wrappedValue: model)
-        _monitorControls = StateObject(wrappedValue: controls)
-        _displayGroups = StateObject(wrappedValue: DisplayGroups(model: model, controls: controls))
+        let state = MonitorAppState.shared
+        _model = StateObject(wrappedValue: state.model)
+        _monitorControls = StateObject(wrappedValue: state.controls)
+        _displayGroups = StateObject(wrappedValue: state.groups)
     }
 
     var body: some Scene {

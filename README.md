@@ -62,6 +62,11 @@ See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shar
 - **Group hardware brightness** sets the same percentage of each supported monitor’s own brightness range. **Group software dimming** applies one overlay level to the group’s active desktop displays.
 - Enable **Group Shortcuts** to adjust the selected group. Use **⌃⌥⌘← / →** for brightness and **⌃⌥⌘↓ / ↑** for dimming.
 
+### macOS Shortcuts
+
+- In the Shortcuts editor, search for **MacMonitorControl** to add **Reconnect Displays**, **Preview Saved Display Layout**, or **Set Display Group Dimming**.
+- A saved layout action starts a temporary preview. Open the menu bar panel and click **Keep** within 15 seconds to save it.
+
 ## Requirements
 
 - **macOS 14 or later** is the deployment target. Xcode 27.3 was used for the latest verified build.
@@ -95,7 +100,7 @@ Display identifiers, aliases, and app preferences stay local. Picture-in-picture
 | --- | --- | --- |
 | 1 · Display preview | Display and window picture-in-picture, edge cropping, and quarter-turn rotation are implemented. | Screen Recording permission, closing the preview, display removal, and avoiding a recursive preview. |
 | 2 · Multi-display workflows | Named display groups, linked brightness and dimming, and shortcuts for the selected group are implemented. | Continue testing mixed DDC support, identical displays, wake, and hot-plug. |
-| 3 · Color and automation | Color profiles, favorites, and reversible image adjustments are implemented. Next are Shortcuts actions and local scripting. | Profile switching and recovery across displays, permission prompts, and clear errors for unsupported settings. |
+| 3 · Color and automation | Color profiles, favorites, reversible image adjustments, and Shortcuts actions are implemented. Next is local scripting. | Profile switching and recovery across displays, permission prompts, and clear errors for unsupported settings. |
 | 4 · Advanced modes | Prototype flexible HiDPI, configurable virtual displays, HDR/XDR controls, and display overrides. | Check API availability per macOS version, safe rollback, and hardware support before shipping. Review any new undocumented API dependency first. |
 
 Hardware validation continues across reconnect, input switching, USB-C and dock paths. See the [BetterDisplay free and Pro comparison](https://betterdisplay.pro/guide/licensing/free-and-pro-features/) for the feature reference.

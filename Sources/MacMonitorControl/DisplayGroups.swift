@@ -54,7 +54,11 @@ final class DisplayGroups: ObservableObject {
     var eligibleDisplays: [Display] { model.displays.filter(model.canRename) }
     var onlineMembers: [Display] {
         guard let selected else { return [] }
-        return eligibleDisplays.filter { $0.persistentID.map(selected.members.contains) == true }
+        return onlineMembers(of: selected)
+    }
+
+    private func onlineMembers(of group: DisplayGroup) -> [Display] {
+        eligibleDisplays.filter { $0.persistentID.map(group.members.contains) == true }
     }
     var brightnessMembers: [Display] {
         onlineMembers.filter { controls.videoLevels[.brightness]?[$0.id] != nil }
@@ -134,8 +138,16 @@ final class DisplayGroups: ObservableObject {
     }
 
     func setDimming(_ amount: Double) {
-        guard !isBusy else { return }
-        model.setDimming(amount, displays: Set(dimmingMembers.map(\.id)))
+        if let selected { setDimming(amount, for: selected) }
+    }
+
+    @discardableResult
+    func setDimming(_ amount: Double, for group: DisplayGroup) -> Bool {
+        guard !isBusy else { return false }
+        let ids = Set(onlineMembers(of: group).filter { !$0.isMirrored }.map(\.id))
+        guard !ids.isEmpty else { return false }
+        model.setDimming(amount, displays: ids)
+        return true
     }
 
     func setShortcutsEnabled(_ enabled: Bool) {

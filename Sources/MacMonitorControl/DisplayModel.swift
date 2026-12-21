@@ -27,6 +27,7 @@ final class DisplayModel: ObservableObject {
     @Published private(set) var keepAwakeDisplayID: String?
     private var idleSleepAssertion: IOPMAssertionID?
     private let defaults: UserDefaults
+    private var connectionTask: Task<Void, Never>?
     private var canSavePresets = true
     @Published private var aliases = UserDefaults.standard.dictionary(forKey: "displayAliases") as? [String: String] ?? [:]
 
@@ -466,13 +467,18 @@ final class DisplayModel: ObservableObject {
         changeConnection(of: available, connected: true)
     }
 
+    func waitForConnectionChange() async {
+        await connectionTask?.value
+    }
+
     private func changeConnection(of devices: [DisconnectedDisplay], connected: Bool) {
         guard !devices.isEmpty, !coordinator.isActive, !changingConnection else { return }
         connectionNotice = nil
         connectionProgress = connected ? "Reconnecting displays…" : "Disconnecting displays…"
         error = nil
 
-        Task {
+        connectionTask = Task {
+            defer { connectionTask = nil }
             var reconnectedID: CGDirectDisplayID?
             var reconnectedCount = 0
             var failures: [String] = []

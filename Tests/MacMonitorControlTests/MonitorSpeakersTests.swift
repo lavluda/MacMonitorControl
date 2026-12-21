@@ -303,6 +303,35 @@ final class MonitorSpeakersTests: XCTestCase {
         XCTAssertEqual(model.dimming, [40001: 0, 40003: 0])
     }
 
+    func testShortcutActionsTargetNamedGroupsAndPreserveLayoutPreview() async throws {
+        let main = SimulatedTopologyBackend.display(id: 40021, uuid: "main", isMain: true)
+        let external = SimulatedTopologyBackend.display(id: 40022, uuid: "external", origin: CGPoint(x: 1000, y: 0))
+        let backend = SimulatedTopologyBackend(displays: [main, external])
+        let model = DisplayModel(backend: backend, defaults: defaults)
+        let state = MonitorAppState(model: model, controls: await makeSpeakers(), defaults: defaults)
+        XCTAssertTrue(state.groups.save(name: "Shortcut Target", members: ["external"]))
+        let target = try XCTUnwrap(state.groups.selected)
+        XCTAssertTrue(state.groups.save(name: "Selected in Menu", members: ["main"]))
+        let selected = state.groups.selectedID
+        XCTAssertThrowsError(try state.dimGroup(target.id, percent: 90))
+        try state.dimGroup(target.id, percent: 25)
+        XCTAssertEqual(model.dimming, [external.id: 0.25])
+        XCTAssertEqual(state.groups.selectedID, selected)
+
+        model.saveLayout(named: "Desk")
+        let layout = try XCTUnwrap(model.layoutPresets.first)
+        try state.previewLayout(layout.id)
+        XCTAssertNotNil(model.confirmationDeadline)
+        XCTAssertThrowsError(try state.dimGroup(target.id, percent: 10))
+        model.revert()
+
+        try backend.setConnected(false, identity: backend.identity(for: external.id), expectedID: external.id)
+        let result = try await state.reconnect()
+        XCTAssertTrue(result.hasPrefix("Reconnected "))
+        XCTAssertTrue(backend.isConnected(external.id))
+        XCTAssertFalse(model.changingConnection)
+    }
+
     func testKeysRouteOnlyToTheMonitorPlayingAudio() {
         let states: [CGDirectDisplayID: MonitorControls.State] = [
             2: .init(volume: 25, maximum: 100, muted: false), 3: .init(volume: 17, maximum: 100, muted: nil)
