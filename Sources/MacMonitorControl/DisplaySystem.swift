@@ -8,7 +8,7 @@ struct DisplayMode: Identifiable {
     var id: Int32 { value.ioDisplayModeID }
     var dimensions: String { "\(value.width) × \(value.height)" }
     var pixelDimensions: String { "\(value.pixelWidth) × \(value.pixelHeight)" }
-    var isHiDPI: Bool { value.pixelWidth > value.width || value.pixelHeight > value.height }
+    var isHiDPI: Bool { signature.isHiDPI }
 
     var refreshRate: String {
         value.refreshRate > 0 ? "\(value.refreshRate.formatted(.number.precision(.fractionLength(0...2)))) Hz" : "System refresh"
@@ -34,6 +34,26 @@ struct ModeSignature: Codable, Hashable {
     let pixelWidth: Int
     let pixelHeight: Int
     let refreshRate: Double
+
+    var isHiDPI: Bool { pixelWidth > width || pixelHeight > height }
+
+    static func scalingChoices(from modes: [Self], current: Self?) -> [Self] {
+        func preference(_ mode: Self) -> (Int, Double, Double, Int, Int) {
+            let difference = current.map { abs(mode.refreshRate - $0.refreshRate) } ?? 0
+            return (mode == current ? 0 : 1, difference, -mode.refreshRate, -mode.pixelWidth, -mode.pixelHeight)
+        }
+        return modes.filter(\.isHiDPI)
+            .sorted { lhs, rhs in
+                if lhs.width != rhs.width { return lhs.width < rhs.width }
+                if lhs.height != rhs.height { return lhs.height < rhs.height }
+                return preference(lhs) < preference(rhs)
+            }
+            .reduce(into: [Self]()) { choices, mode in
+                if choices.last?.width != mode.width || choices.last?.height != mode.height {
+                    choices.append(mode)
+                }
+            }
+    }
 }
 
 struct Display: Identifiable {

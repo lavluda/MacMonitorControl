@@ -41,6 +41,7 @@ See the [Reconnect panel](docs/screenshots/shared-display-dark.png) for the shar
 
 - Identify and rename displays, drag them in the desktop map, set the main display, and switch between **Extend** and **Mirror**.
 - Choose resolutions, scaling, and refresh rates that macOS offers. Save them with a named layout for the same set of displays.
+- Use **HiDPI Scaling** to browse macOS-reported HiDPI sizes from **Larger Text** to **More Space**. The panel shows the logical size, backing pixels, and refresh rate before you preview. The prototype uses modes already exposed by macOS.
 - Assign a preset under **Saved Layouts → Layout Shortcut**. Layout and mode previews revert after 15 seconds unless you click **Keep**.
 
 ### Hardware and software controls
@@ -115,7 +116,7 @@ Display identifiers, aliases, and app preferences stay local. Picture-in-picture
 | 1 · Display preview | Display and window picture-in-picture, edge cropping, and quarter-turn rotation are implemented. | Screen Recording permission, closing the preview, display removal, and avoiding a recursive preview. |
 | 2 · Multi-display workflows | Named display groups, linked brightness and dimming, and shortcuts for the selected group are implemented. | Continue testing mixed DDC support, identical displays, wake, and hot-plug. |
 | 3 · Color and automation | Color profiles, favorites, reversible image adjustments, Shortcuts actions, and local scripting are implemented. | Profile switching and recovery across displays, permission prompts, and clear errors for unsupported settings. |
-| 4 · Advanced modes | Prototype flexible HiDPI, configurable virtual displays, HDR/XDR controls, and display overrides. | Check API availability per macOS version, safe rollback, and hardware support before shipping. Review any new undocumented API dependency first. |
+| 4 · Advanced modes | Public-API HiDPI scaling prototype is available. Custom HiDPI modes, configurable virtual displays, HDR/XDR controls, and display overrides are still planned. | Check API availability per macOS version, safe rollback, and hardware support before shipping. Review any new undocumented API dependency first. |
 
 Hardware validation continues across reconnect, input switching, USB-C and dock paths. See the [BetterDisplay free and Pro comparison](https://betterdisplay.pro/guide/licensing/free-and-pro-features/) for the feature reference.
 

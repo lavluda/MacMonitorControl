@@ -304,7 +304,18 @@ private struct MonitorMenu: View {
                     .foregroundStyle(.secondary)
             } else {
                 dimmingControl(display)
-                if !model.modes.isEmpty { modeControl(display) }
+                if !model.modes.isEmpty {
+                    modeControl(display)
+                    let choices = ModeSignature.scalingChoices(from: model.modes.map(\.signature), current: display.currentMode?.signature)
+                    if !choices.isEmpty {
+                        HiDPIScalingControl(choices: choices, current: display.currentMode?.signature) { signature in
+                            if let mode = model.modes.first(where: { $0.signature == signature }) {
+                                model.selectMode(mode, for: display)
+                            }
+                        }
+                        .id(display.id)
+                    }
+                }
                 if model.canRename(display) {
                     colorProfileControl(display)
                     imageAdjustmentControls(display)
@@ -1039,6 +1050,65 @@ private struct MonitorMenu: View {
             model.error = error.localizedDescription
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+}
+
+private struct HiDPIScalingControl: View {
+    let choices: [ModeSignature]
+    let current: ModeSignature?
+    let preview: (ModeSignature) -> Void
+    @State private var selection: ModeSignature?
+
+    private var selectedIndex: Int {
+        if let selection, let index = choices.firstIndex(of: selection) { return index }
+        if let current, let index = choices.firstIndex(of: current) { return index }
+        guard let current else { return 0 }
+        return choices.indices.min {
+            abs(choices[$0].width - current.width) < abs(choices[$1].width - current.width)
+        } ?? 0
+    }
+
+    var body: some View {
+        DisclosureGroup("HiDPI Scaling") {
+            let index = selectedIndex
+            let mode = choices[index]
+            let looksLike = "\(mode.width) × \(mode.height)"
+            VStack(alignment: .leading, spacing: 6) {
+                if choices.count > 1 {
+                    Slider(value: Binding(
+                        get: { Double(selectedIndex) },
+                        set: { selection = choices[Int($0.rounded())] }
+                    ), in: 0...Double(choices.count - 1), step: 1) {
+                        Text("HiDPI scaling")
+                    }
+                    .labelsHidden()
+                    .accessibilityValue("Looks like \(looksLike)")
+                    HStack {
+                        Text("Larger Text")
+                        Spacer()
+                        Text("More Space")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Looks like \(looksLike)")
+                        let rate = mode.refreshRate > 0
+                            ? "\(mode.refreshRate.formatted(.number.precision(.fractionLength(0...2)))) Hz"
+                            : "System refresh"
+                        Text("\(mode.pixelWidth) × \(mode.pixelHeight) px · \(rate)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Preview") { preview(mode) }
+                        .disabled(mode == current)
+                }
+            }
+            .padding(.top, 6)
+        }
+        .onChange(of: current) { selection = nil }
     }
 }
 

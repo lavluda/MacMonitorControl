@@ -3,6 +3,21 @@ import XCTest
 @testable import MacMonitorControl
 
 final class DisplayLayoutTests: XCTestCase {
+    func testHiDPIScalingChoicesDeduplicateSizesAndPreferCurrentRefreshRate() {
+        func mode(_ width: Int, scale: Int = 2, refresh: Double) -> ModeSignature {
+            let height = width * 9 / 16
+            return ModeSignature(width: width, height: height, pixelWidth: width * scale,
+                                 pixelHeight: height * scale, refreshRate: refresh)
+        }
+        let current = mode(1728, refresh: 120)
+        let preferred = mode(1280, refresh: 120)
+        let choices = ModeSignature.scalingChoices(
+            from: [mode(1280, refresh: 60), current, mode(2560, scale: 1, refresh: 120),
+                   mode(1728, refresh: 60), preferred, preferred], current: current
+        )
+        XCTAssertEqual(choices, [preferred, current])
+    }
+
     func testSoftwareImageAdjustmentsPreserveNeutralAndBoundContrastAndWarmth() {
         let samples: [CGGammaValue] = [0, 0.25, 0.5, 0.75, 1]
         let original = DisplayGammaTable(red: samples, green: samples, blue: samples)
