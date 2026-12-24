@@ -277,6 +277,9 @@ final class TransactionCoordinatorTests: XCTestCase {
         XCTAssertTrue(outcome.restored)
         XCTAssertFalse(coordinator.isActive)
         XCTAssertNil(coordinator.reconcile())
+        XCTAssertEqual(backend.applyCalls.count, 1, "the remaining display must not get its old mode or origin back")
+        XCTAssertEqual(backend.restoreCalls, 1)
+        XCTAssertNil(outcome.error, "an unplugged display is not a failed restore")
     }
 
     func testReconcileDoesNotRetryAFailedRevertInALoop() throws {

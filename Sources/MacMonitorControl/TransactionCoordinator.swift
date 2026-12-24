@@ -21,6 +21,7 @@ struct SystemTransactionClock: TransactionClock {
 /// - The preview is cleared only after a restore actually succeeded. If the exact restore fails (or no display can be
 ///   verified), the coordinator falls back to `restorePermanentConfiguration()`. If that fails too, the preview stays
 ///   active, the countdown restarts and the revert is retried.
+/// - If a display from the preview is gone, the saved configuration for the remaining displays is restored instead.
 /// - Every failure is reported in the returned outcome; nothing is dropped silently.
 @MainActor
 final class TransactionCoordinator {
@@ -41,9 +42,9 @@ final class TransactionCoordinator {
     struct RevertOutcome {
         /// The pre-preview configuration is back and the preview was cleared.
         let restored: Bool
-        /// The exact restore was not possible and `restorePermanentConfiguration()` was used (or attempted).
+        /// The exact restore was not possible or no longer applies, and `restorePermanentConfiguration()` was used (or attempted).
         let usedFallback: Bool
-        /// User-facing description of what went wrong, nil when the exact restore succeeded.
+        /// User-facing description of what went wrong, nil when the restore did what was intended.
         let error: String?
     }
 
@@ -135,7 +136,8 @@ final class TransactionCoordinator {
         var primaryFailure: String?
         if previous.isEmpty {
             primaryFailure = "No display could be verified after the change, so the saved display configuration was restored instead."
-        } else {
+        } else if verified == preview.topology.ids {
+            // With a display gone, the old modes and origins no longer apply: macOS has a saved setup for what is left.
             do {
                 try backend.apply(restoreChanges(for: previous, verified: verified), scope: .forAppOnly)
                 finishPreview()
