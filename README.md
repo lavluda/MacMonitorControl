@@ -1,12 +1,22 @@
+<div align="center">
+
+<img src="Sources/MacMonitorControl/Assets.xcassets/AppIcon.appiconset/icon_128x128.png" width="96" alt="MacMonitorControl icon">
+
 # MacMonitorControl
 
-[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-147EFB?style=flat-square&logo=apple&logoColor=white)](#requirements)
-[![Build from source](https://img.shields.io/badge/Xcode-Build_from_source-1575F9?style=flat-square&logo=xcode&logoColor=white)](#build-and-run)
-[![License MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square)](LICENSE)
+**Manage your Mac displays from the menu bar.**
 
-**Manage your Mac displays from the menu bar.** Share a monitor between computers, restore a desk setup with a shortcut, or keep a display or window in view while you work.
+[![Release](https://img.shields.io/github/v/release/lavluda/MacMonitorControl?sort=semver)](https://github.com/lavluda/MacMonitorControl/releases/latest)
+[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-147EFB?logo=apple&logoColor=white)](#requirements)
+[![Build from source](https://img.shields.io/badge/Xcode-build_from_source-1575F9?logo=xcode&logoColor=white)](#build-and-run)
+[![License](https://img.shields.io/github/license/lavluda/MacMonitorControl)](https://github.com/lavluda/MacMonitorControl/blob/main/LICENSE)
+[![Open issues](https://img.shields.io/github/issues/lavluda/MacMonitorControl)](https://github.com/lavluda/MacMonitorControl/issues)
 
-[Screenshots](#screenshots) · [Features](#features) · [Build and run](#build-and-run) · [Roadmap](#roadmap)
+[Screenshots](#screenshots) · [Features](#features) · [Requirements](#requirements) · [Build and run](#build-and-run) · [Roadmap](#roadmap) · [Contributing](#contributing)
+
+</div>
+
+Share a monitor between computers, restore a desk setup with a shortcut, or keep a display or window in view while you work.
 
 ## Highlights
 
@@ -122,7 +132,7 @@ Hardware validation continues across reconnect, input switching, USB-C and dock 
 
 ## Contributing
 
-See the [contributor guide](AGENTS.md) for code and hardware testing guidelines.
+Bug reports and pull requests are welcome. See the [contributor guide](AGENTS.md) for code and hardware testing guidelines.
 
 The [feature research](reports/Mac%20display%20utility%20features.md) describes the project’s early design and product comparisons.
 
