@@ -428,7 +428,9 @@ enum VolumeKey: Equatable {
     static func stepped(_ volume: Int, maximum: Int, up: Bool) -> Int {
         let step = Double(maximum) / 16
         let level = min(max((Double(volume) / step).rounded() + (up ? 1 : -1), 0), 16)
-        return Int((level * step).rounded())
+        let next = Int((level * step).rounded())
+        // With fewer than 16 hardware levels, a sixteenth can round back to the current one.
+        return up ? min(max(next, volume + 1), maximum) : max(min(next, volume - 1), 0)
     }
 }
 
