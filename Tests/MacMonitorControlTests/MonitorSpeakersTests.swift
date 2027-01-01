@@ -362,6 +362,17 @@ final class MonitorSpeakersTests: XCTestCase {
         XCTAssertEqual(VolumeKey.stepped(3, maximum: 100, up: false), 0)
     }
 
+    func testKeysAlwaysMoveOnMonitorsWithFewVolumeLevels() {
+        for maximum in 1...100 {
+            for volume in 0...maximum {
+                let up = VolumeKey.stepped(volume, maximum: maximum, up: true)
+                let down = VolumeKey.stepped(volume, maximum: maximum, up: false)
+                XCTAssertTrue(volume == maximum ? up == maximum : (volume + 1...maximum).contains(up), "\(volume)/\(maximum) up: \(up)")
+                XCTAssertTrue(volume == 0 ? down == 0 : (0..<volume).contains(down), "\(volume)/\(maximum) down: \(down)")
+            }
+        }
+    }
+
     func testKeysAdjustMonitorOrPassThrough() async {
         let speakers = await makeSpeakers()
         speakers.setVolumeKeysEnabled(true)
